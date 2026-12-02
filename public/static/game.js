@@ -7,6 +7,9 @@
   var PLAYER_R = 13;
   var PLAYER_SPEED = 190;
   var PICKUP_R = 38;
+  var TREE_REACH = 50;
+  var TENT_REACH = 60;
+  var SPAWN = { x: 800, y: 600 };
 
   // ---------- DOM ----------
   var canvas = document.getElementById('game-canvas');
@@ -15,10 +18,18 @@
   var distanceEl = document.getElementById('compass-distance');
   var bannerEl = document.getElementById('zone-banner');
   var toastEl = document.getElementById('toast');
+  var promptEl = document.getElementById('prompt');
   var winEl = document.getElementById('win-screen');
   var chipsEl = document.getElementById('book-chips');
   var restartBtn = document.getElementById('restart-btn');
   var dpadEl = document.getElementById('dpad');
+  var actionBtn = document.getElementById('action-btn');
+  var tentEl = document.getElementById('tent-panel');
+  var tentTitleEl = document.getElementById('tent-title');
+  var tentTextEl = document.getElementById('tent-text');
+  var tentExitBtn = document.getElementById('tent-exit-btn');
+  var bustedEl = document.getElementById('busted-overlay');
+  var bustedTextEl = document.getElementById('busted-text');
 
   var viewW = 0;
   var viewH = 0;
@@ -28,9 +39,20 @@
   var bannerTimer = null;
   var toastTimer = null;
   var winTimer = null;
+  var bustTimer = null;
+  var state = { busted: false, won: false, inTent: null };
+
+  var player = { x: SPAWN.x, y: SPAWN.y, facing: 1, walk: 0, moving: false };
+  var keys = {};
+  var touchKeys = {};
+  var leaves = [];
+  var particles = [];
 
   // ---------- Helpers ----------
   function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function dist(ax, ay, bx, by) { var dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 
   function rng(seed) {
     var s = seed >>> 0;
@@ -123,51 +145,121 @@
     { id: 'diner', name: 'Restaurant', x: 820, y: 620, w: 780, h: 580 }
   ];
 
+  var ZONE_CENTER = {
+    camp: { x: 390, y: 290 },
+    rink: { x: 1210, y: 307 },
+    park: { x: 390, y: 910 },
+    diner: { x: 1200, y: 900 }
+  };
+
+  // startOnGround: book is visible from the start. Otherwise it is hidden
+  // until the player searches for it (tent or tree).
   var BOOKS = [
-    { id: 'movies', title: 'Better Than the Movies', initial: 'B', zone: 'camp', x: 560, y: 478, color: '#e4572e', found: false },
-    { id: 'skating', title: 'Fake Skating', initial: 'F', zone: 'rink', x: 1340, y: 170, color: '#2a9df4', found: false },
-    { id: 'trust', title: 'Trust Fall', initial: 'T', zone: 'park', x: 390, y: 1008, color: '#7e57c2', found: false },
-    { id: 'doover', title: 'The Do-Over', initial: 'D', zone: 'diner', x: 1230, y: 910, color: '#f0b429', found: false }
+    { id: 'movies', title: 'Better Than the Movies', initial: 'B', zone: 'camp', color: '#ffd60a', ink: '#3b2a00',
+      hint: 'Search the tents at the campsite', startOnGround: false, x: 0, y: 0 },
+    { id: 'skating', title: 'Fake Skating', initial: 'F', zone: 'rink', color: '#2a9df4', ink: '#fff',
+      hint: 'Check the goal at the hockey rink', startOnGround: true, x: 1533, y: 300 },
+    { id: 'trust', title: 'Trust Fall', initial: 'T', zone: 'park', color: '#ff8c1a', ink: '#fff',
+      hint: 'Shake the trees in the autumn park', startOnGround: false, x: 586, y: 1098 },
+    { id: 'doover', title: 'The Do-Over', initial: 'D', zone: 'diner', color: '#ff69b4', ink: '#fff',
+      hint: 'Look around the restaurant', startOnGround: true, x: 1230, y: 910 }
   ];
 
+  function bookById(id) {
+    for (var i = 0; i < BOOKS.length; i++) if (BOOKS[i].id === id) return BOOKS[i];
+    return null;
+  }
+
+  function resetBook(b) {
+    b.found = false;
+    b.onGround = b.startOnGround;
+  }
+
+  // ----- Campsite -----
   var CAMP = {
     pines: [[40, 40], [160, 30], [700, 40], [745, 200], [40, 500], [200, 540], [690, 500]],
     tents: [
-      { x: 120, y: 120, w: 120, h: 92, color: '#e05d5d' },
-      { x: 430, y: 90, w: 110, h: 84, color: '#f2c14e' },
-      { x: 560, y: 330, w: 120, h: 90, color: '#5aa9e6' }
+      { name: 'Red tent', x: 120, y: 120, w: 120, h: 92, color: '#e05d5d', hasBook: false },
+      { name: 'Yellow tent', x: 430, y: 90, w: 110, h: 84, color: '#ffd21f', hasBook: true },
+      { name: 'Blue tent', x: 560, y: 330, w: 120, h: 90, color: '#5aa9e6', hasBook: false }
     ],
     fire: { x: 340, y: 330 },
-    log: { x: 250, y: 420, w: 110, h: 24 }
+    benches: [
+      { x: 250, y: 420, w: 110, h: 24 },
+      { x: 400, y: 400, w: 110, h: 24 },
+      { x: 150, y: 330, w: 24, h: 110 },
+      { x: 410, y: 300, w: 110, h: 24 },
+      { x: 270, y: 180, w: 110, h: 24 }
+    ]
   };
 
-  var RINK = {
-    boards: { x: 850, y: 30, w: 720, h: 540 },
-    ice: { x: 864, y: 44, w: 692, h: 512 }
-  };
+  // Strings of fairy lights run between the border pines
+  var LIGHT_STRINGS = [
+    [[40, 40], [700, 40]],
+    [[700, 40], [745, 200]],
+    [[745, 200], [690, 500]],
+    [[690, 500], [200, 540]],
+    [[200, 540], [40, 500]],
+    [[40, 500], [40, 40]]
+  ];
+  var BULB_COLS = ['#ffe066', '#ff8fab', '#8ee3ef', '#ffd6a5'];
+  var lightBulbs = [];
+  var fireflies = [];
 
+  // ----- Rink -----
+  var ICE = { x: 894, y: 114, w: 632, h: 386 };
+  var RINK_WALLS = [
+    { x: 880, y: 100, w: 660, h: 14 },   // top boards
+    { x: 880, y: 100, w: 14, h: 170 },   // left upper
+    { x: 880, y: 330, w: 14, h: 170 },   // left lower (left goal mouth is y 270-330)
+    { x: 1526, y: 100, w: 14, h: 170 },  // right upper
+    { x: 1526, y: 330, w: 14, h: 170 },  // right lower (right goal mouth is y 270-330)
+    { x: 880, y: 500, w: 280, h: 14 },   // bottom left of gate
+    { x: 1260, y: 500, w: 280, h: 14 }   // bottom right of gate
+  ];
+  var GOAL_Y = 270;
+  var GOAL_H = 60;
+  var GOAL_BACKS = [
+    { x: 866, y: 270, w: 14, h: 60 },
+    { x: 1540, y: 270, w: 12, h: 60 }
+  ];
+  var RINK_STANDS = [
+    { x: 860, y: 20, w: 700, h: 60, rows: 3 },
+    { x: 860, y: 530, w: 300, h: 45, rows: 2 },   // bottom left (gate gap 1160-1260)
+    { x: 1260, y: 530, w: 300, h: 45, rows: 2 }   // bottom right
+  ];
+  var fans = [];
+
+  // ----- Park -----
   var PARK = {
     lake: { cx: 390, cy: 830, s: 9 },
     bench: { x: 390, y: 1046 },
     trees: [
-      [60, 680, 0], [190, 1000, 1], [700, 670, 2], [690, 960, 3],
-      [70, 1110, 0], [720, 1140, 1], [560, 1080, 2]
+      { x: 60, y: 680, c: 0, shake: 0 },
+      { x: 190, y: 1000, c: 1, shake: 0 },
+      { x: 700, y: 670, c: 2, shake: 0 },
+      { x: 690, y: 960, c: 3, shake: 0 },
+      { x: 70, y: 1110, c: 0, shake: 0 },
+      { x: 720, y: 1140, c: 1, shake: 0 },
+      { x: 560, y: 1080, c: 2, shake: 0, book: true }   // Trust Fall hides in here
     ],
     palette: ['#e4572e', '#f29c38', '#c0392b', '#f7c948']
   };
 
+  // ----- Restaurant -----
   var DINER = {
     tables: [
       [930, 820], [1080, 820], [1230, 820], [1380, 820],
       [930, 1000], [1080, 1000], [1230, 1000], [1380, 1000]
     ],
+    cakeIndex: 3,   // unicorn cake on a back table
     counter: { x: 860, y: 660, w: 700, h: 48 }
   };
 
   var LAKE_PTS = makeHeart(PARK.lake.cx, PARK.lake.cy, PARK.lake.s);
   var LEAF_COLORS = ['#e4572e', '#f29c38', '#c0392b', '#f7c948'];
 
-  // Collision solids: {t:'rect'|'circle'|'poly', ...}
+  // ---------- Collision solids ----------
   var solids = [];
 
   function buildSolids() {
@@ -179,23 +271,19 @@
     CAMP.pines.forEach(function (p) { circ(p[0], p[1], 12); });
     CAMP.tents.forEach(function (t) { rect(t.x, t.y + t.h * 0.35, t.w, t.h * 0.65); });
     circ(CAMP.fire.x, CAMP.fire.y, 24);
-    rect(CAMP.log.x, CAMP.log.y, CAMP.log.w, CAMP.log.h);
+    CAMP.benches.forEach(function (b) { rect(b.x, b.y, b.w, b.h); });
 
-    // Rink: boards with a gate on the left side, goal nets
-    rect(850, 30, 720, 14);
-    rect(850, 556, 720, 14);
-    rect(850, 30, 14, 270);
-    rect(850, 340, 14, 216);
-    rect(1556, 30, 14, 540);
-    rect(864, 280, 12, 40);
-    rect(1544, 280, 12, 40);
+    // Rink
+    RINK_WALLS.forEach(function (w) { rect(w.x, w.y, w.w, w.h); });
+    GOAL_BACKS.forEach(function (g) { rect(g.x, g.y, g.w, g.h); });
+    RINK_STANDS.forEach(function (s) { rect(s.x, s.y, s.w, s.h); });
 
-    // Park: lake, bench and fall trees
+    // Park
     solids.push({ t: 'poly', pts: LAKE_PTS });
     rect(PARK.bench.x - 60, PARK.bench.y, 120, 36);
-    PARK.trees.forEach(function (t) { circ(t[0], t[1], 13); });
+    PARK.trees.forEach(function (t) { circ(t.x, t.y, 13); });
 
-    // Restaurant: walls with a side door, counter, tables
+    // Restaurant
     rect(820, 620, 780, 16);
     rect(820, 620, 16, 220);
     rect(820, 900, 16, 284);
@@ -204,9 +292,7 @@
     rect(DINER.counter.x, DINER.counter.y, DINER.counter.w, DINER.counter.h);
     DINER.tables.forEach(function (t) { circ(t[0], t[1], 34); });
   }
-  buildSolids();
 
-  // ---------- Collision ----------
   function collides(x, y, r) {
     if (x - r < 0 || y - r < 0 || x + r > WORLD_W || y + r > WORLD_H) return true;
     for (var i = 0; i < solids.length; i++) {
@@ -220,37 +306,325 @@
         var cdx = x - s.x, cdy = y - s.y, rr = r + s.r;
         if (cdx * cdx + cdy * cdy < rr * rr) return true;
       } else if (s.t === 'poly') {
-        if (pointInPoly(x, y, s.pts || LAKE_PTS)) return true;
-        if (distToPolyEdges(x, y, LAKE_PTS) < r) return true;
+        if (pointInPoly(x, y, s.pts)) return true;
+        if (distToPolyEdges(x, y, s.pts) < r) return true;
       }
     }
     return false;
   }
 
-  // ---------- State ----------
-  var player = { x: 800, y: 600, facing: 1, walk: 0, moving: false };
-  var keys = {};
-  var touchKeys = {};
-  var leaves = [];
+  // ---------- NPCs ----------
+  var campers = [];
+  var rangers = [];
+  var waiters = [];
+  var skaters = [];
 
-  function resetLeaves() {
-    leaves = [];
-    var r = rng(99);
-    for (var i = 0; i < 45; i++) {
-      leaves.push({
-        x: 0 + r() * 780,
-        y: 620 + r() * 580,
-        s: 0.6 + r() * 0.8,
-        ph: r() * 6,
-        sp: 20 + r() * 25,
-        rot: r() * 6,
-        col: LEAF_COLORS[i % LEAF_COLORS.length]
+  function makeWalker(kind, x, y, opts) {
+    return {
+      kind: kind,
+      sx: x, sy: y,
+      x: x, y: y, r: 12,
+      speed: opts.speed,
+      mode: opts.path ? 'patrol' : 'wander',
+      path: opts.path || null,
+      idx: 0,
+      target: null,
+      wait: 0,
+      stuck: 0,
+      hx: 1, hy: 0,
+      moving: false,
+      walk: 0,
+      range: opts.range || 0,
+      half: opts.half || 0,
+      shirt: opts.shirt,
+      hat: opts.hat || 'none'
+    };
+  }
+
+  function resetWalker(n) {
+    n.x = n.sx;
+    n.y = n.sy;
+    n.idx = n.path ? (1 % n.path.length) : 0;
+    n.target = null;
+    n.wait = 0;
+    n.stuck = 0;
+    n.hx = 1;
+    n.hy = 0;
+    n.moving = false;
+  }
+
+  function makeSkater(name, x, y) {
+    return { kind: 'skater', name: name, sx: x, sy: y, x: x, y: y, r: 14, vx: 0, vy: 0, speed: 90, target: null, ang: 0 };
+  }
+
+  function resetSkater(s) {
+    s.x = s.sx;
+    s.y = s.sy;
+    s.vx = 0;
+    s.vy = 0;
+    s.target = null;
+    s.ang = 0;
+  }
+
+  function buildNPCs() {
+    var patrolRanger = [{ x: 60, y: 250 }, { x: 740, y: 250 }, { x: 740, y: 470 }, { x: 60, y: 470 }];
+    var patrolRanger2 = [{ x: 590, y: 190 }, { x: 660, y: 190 }, { x: 660, y: 300 }, { x: 590, y: 300 }];
+
+    campers = [
+      makeWalker('camper', 90, 260, { speed: 36, range: 110, half: 0.8, shirt: '#ff7aa2', hat: 'sun' }),
+      makeWalker('camper', 560, 260, { speed: 34, range: 110, half: 0.8, shirt: '#4cc9f0', hat: 'cap' }),
+      makeWalker('camper', 300, 460, { speed: 30, range: 110, half: 0.8, shirt: '#90be6d', hat: 'cap' }),
+      makeWalker('camper', 640, 250, { speed: 38, range: 110, half: 0.8, shirt: '#f9c74f', hat: 'sun' })
+    ];
+
+    rangers = [
+      makeWalker('ranger', 60, 250, { speed: 58, path: patrolRanger, range: 170, half: 0.6, shirt: '#2f6b3a', hat: 'ranger' }),
+      makeWalker('ranger', 590, 190, { speed: 50, path: patrolRanger2, range: 170, half: 0.6, shirt: '#2f6b3a', hat: 'ranger' })
+    ];
+
+    waiters = [
+      makeWalker('waiter', 880, 760, { speed: 66, path: [{ x: 880, y: 760 }, { x: 1520, y: 760 }, { x: 1520, y: 910 }, { x: 880, y: 910 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 900, 1095, { speed: 60, path: [{ x: 900, y: 1095 }, { x: 1540, y: 1095 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 1155, 730, { speed: 56, path: [{ x: 1155, y: 730 }, { x: 1155, y: 1060 }], shirt: '#ffffff', hat: 'none' })
+    ];
+
+    skaters = [
+      makeSkater('Richie', 1000, 250),
+      makeSkater('Zeus', 1300, 380),
+      makeSkater('Kyle', 1420, 200)
+    ];
+  }
+
+  function buildFans() {
+    fans = [];
+    var r = rng(42);
+    var shirts = ['#f5f5f5', '#ffd166', '#06d6a0', '#ef476f', '#118ab2', '#8338ec', '#800020', '#ff9f1c'];
+    var skins = ['#f1c27d', '#c68642', '#8d5524', '#e0ac69'];
+    RINK_STANDS.forEach(function (s) {
+      var rowH = s.h / s.rows;
+      for (var row = 0; row < s.rows; row++) {
+        for (var x = s.x + 10; x < s.x + s.w - 8; x += 22) {
+          if (r() < 0.25) continue;
+          fans.push({
+            x: x + (r() * 6 - 3),
+            y: s.y + row * rowH + rowH * 0.55,
+            shirt: shirts[Math.floor(r() * shirts.length)],
+            skin: skins[Math.floor(r() * skins.length)],
+            ph: r() * 6
+          });
+        }
+      }
+    });
+  }
+
+  function stringPoint(a, b, t) {
+    return {
+      x: a[0] + (b[0] - a[0]) * t,
+      y: a[1] + (b[1] - a[1]) * t - 46 + Math.sin(Math.PI * t) * 16
+    };
+  }
+
+  function buildLights() {
+    lightBulbs = [];
+    LIGHT_STRINGS.forEach(function (s, si) {
+      var len = dist(s[0][0], s[0][1], s[1][0], s[1][1]);
+      var steps = Math.floor(len / 18);
+      for (var i = 0; i <= steps; i++) {
+        var p = stringPoint(s[0], s[1], i / steps);
+        lightBulbs.push({ x: p.x, y: p.y, col: BULB_COLS[(i + si) % BULB_COLS.length], ph: Math.random() * 6 });
+      }
+    });
+  }
+
+  function buildFireflies() {
+    fireflies = [];
+    var r = rng(77);
+    for (var i = 0; i < 16; i++) {
+      fireflies.push({
+        cx: 80 + r() * 640,
+        cy: 80 + r() * 440,
+        ph: r() * 6.28,
+        sp: 0.4 + r() * 0.5,
+        rad: 30 + r() * 60
       });
     }
   }
-  resetLeaves();
 
-  // ---------- Zone & UI helpers ----------
+  function pickWander(n) {
+    for (var i = 0; i < 30; i++) {
+      var x = rand(60, 720), y = rand(60, 520);
+      if (!collides(x, y, n.r + 6)) {
+        n.target = { x: x, y: y };
+        return;
+      }
+    }
+    n.target = { x: n.sx, y: n.sy };
+  }
+
+  function arrive(n, skipped) {
+    if (n.mode === 'patrol') {
+      n.idx = (n.idx + 1) % n.path.length;
+    } else {
+      n.target = null;
+      n.wait = skipped ? 0 : rand(1, 2.5);
+    }
+  }
+
+  function stepWalker(n, dt) {
+    if (n.wait > 0) { n.wait -= dt; n.moving = false; return; }
+    if (n.mode === 'wander' && !n.target) { pickWander(n); return; }
+
+    var target = n.mode === 'patrol' ? n.path[n.idx] : n.target;
+    var dx = target.x - n.x, dy = target.y - n.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 6) { arrive(n, false); n.moving = false; return; }
+
+    n.hx = dx / d;
+    n.hy = dy / d;
+    var step = n.speed * dt;
+    var nx = n.x + n.hx * step, ny = n.y + n.hy * step;
+    var moved = true;
+    if (!collides(nx, ny, n.r)) { n.x = nx; n.y = ny; }
+    else if (!collides(nx, n.y, n.r)) { n.x = nx; }
+    else if (!collides(n.x, ny, n.r)) { n.y = ny; }
+    else moved = false;
+
+    n.moving = moved;
+    if (moved) {
+      n.walk += dt * 9;
+      n.stuck = 0;
+    } else {
+      n.stuck += dt;
+      if (n.stuck > 0.5) { n.stuck = 0; arrive(n, true); }
+    }
+  }
+
+  function updateSkater(s, dt) {
+    if (!s.target || dist(s.x, s.y, s.target.x, s.target.y) < 14) {
+      s.target = { x: rand(920, 1500), y: rand(140, 460) };
+      s.speed = rand(70, 115);
+    }
+    var dx = s.target.x - s.x, dy = s.target.y - s.y;
+    var d = Math.sqrt(dx * dx + dy * dy) || 1;
+    var k = Math.min(1, dt * 2.2);
+    s.vx += ((dx / d) * s.speed - s.vx) * k;
+    s.vy += ((dy / d) * s.speed - s.vy) * k;
+    s.x = clamp(s.x + s.vx * dt, ICE.x + 16, ICE.x + ICE.w - 16);
+    s.y = clamp(s.y + s.vy * dt, ICE.y + 16, ICE.y + ICE.h - 16);
+    if (Math.sqrt(s.vx * s.vx + s.vy * s.vy) > 8) s.ang = Math.atan2(s.vy, s.vx);
+  }
+
+  function updateNPCs(dt) {
+    campers.concat(rangers, waiters).forEach(function (n) { stepWalker(n, dt); });
+    skaters.forEach(function (s) { updateSkater(s, dt); });
+  }
+
+  // ---------- Particles ----------
+  function burst(x, y, n, colors) {
+    for (var i = 0; i < n; i++) {
+      particles.push({
+        x: x, y: y,
+        vx: rand(-60, 60), vy: rand(-90, -20),
+        life: rand(0.8, 1.4), max: 1.4,
+        col: pick(colors), rot: rand(0, 6)
+      });
+    }
+  }
+
+  function updateParticles(dt) {
+    particles.forEach(function (p) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 120 * dt;
+      p.vx *= 0.98;
+      p.life -= dt;
+    });
+    particles = particles.filter(function (p) { return p.life > 0; });
+  }
+
+  // ---------- Search actions ----------
+  function nearestInteractable() {
+    var best = null, bestD = Infinity;
+    PARK.trees.forEach(function (t) {
+      var d = dist(player.x, player.y, t.x, t.y);
+      if (d < TREE_REACH && d < bestD) { bestD = d; best = { kind: 'tree', ref: t }; }
+    });
+    CAMP.tents.forEach(function (t) {
+      var d = dist(player.x, player.y, t.x + t.w / 2, t.y + t.h + 6);
+      if (d < TENT_REACH && d < bestD) { bestD = d; best = { kind: 'tent', ref: t }; }
+    });
+    return best;
+  }
+
+  function shakeTree(t) {
+    t.shake = 0.6;
+    burst(t.x, t.y - 60, 10, PARK.palette);
+    var trust = bookById('trust');
+    if (t.book) {
+      if (trust.found || trust.onGround) {
+        showToast('Just leaves falling now.');
+      } else {
+        trust.onGround = true;
+        trust.x = t.x + 26;
+        trust.y = t.y + 18;
+        showToast('A book fell out of the tree!');
+      }
+    } else {
+      showToast('Just leaves. Nothing in this tree.');
+    }
+  }
+
+  function collectBook(b) {
+    b.found = true;
+    b.onGround = false;
+    renderChips();
+    showToast('Found ' + b.title + '!');
+    if (allFound()) {
+      state.won = true;
+      clearTimeout(winTimer);
+      winTimer = setTimeout(showWin, 900);
+    }
+  }
+
+  function enterTent(t) {
+    state.inTent = t;
+    var movies = bookById('movies');
+    var text;
+    if (t.hasBook) {
+      if (!movies.found) {
+        text = 'You crawl inside and find Better Than the Movies tucked under a sleeping bag!';
+        collectBook(movies);
+      } else {
+        text = 'Just a sleeping bag and a lantern now.';
+      }
+    } else {
+      text = 'Sleeping bags, a lantern and a snack wrapper. No book in here.';
+    }
+    tentTitleEl.textContent = t.name;
+    tentTextEl.textContent = text;
+    tentEl.classList.add('show');
+    tentExitBtn.focus();
+  }
+
+  function exitTent() {
+    var t = state.inTent;
+    if (!t) return;
+    state.inTent = null;
+    tentEl.classList.remove('show');
+    var px = t.x + t.w / 2, py = t.y + t.h + 20;
+    if (!collides(px, py, PLAYER_R)) { player.x = px; player.y = py; }
+  }
+
+  function doAction() {
+    if (state.busted || state.won) return;
+    if (state.inTent) { exitTent(); return; }
+    var target = nearestInteractable();
+    if (!target) return;
+    if (target.kind === 'tree') shakeTree(target.ref);
+    else enterTent(target.ref);
+  }
+
+  // ---------- UI helpers ----------
   function zoneAt(x, y) {
     for (var i = 0; i < ZONES.length; i++) {
       var z = ZONES[i];
@@ -293,12 +667,75 @@
     return BOOKS.every(function (b) { return b.found; });
   }
 
-  function showWin() {
-    winEl.classList.add('show');
+  function showWin() { winEl.classList.add('show'); }
+  function hideWin() { winEl.classList.remove('show'); }
+
+  function caught(msg) {
+    if (state.busted) return;
+    state.busted = true;
+    bustedTextEl.textContent = msg;
+    bustedEl.classList.add('show');
+    clearTimeout(bustTimer);
+    bustTimer = setTimeout(function () {
+      bustedEl.classList.remove('show');
+      state.busted = false;
+      resetAll('Back to the start. New hunt!');
+    }, 2200);
   }
 
-  function hideWin() {
-    winEl.classList.remove('show');
+  function resetAll(msg) {
+    BOOKS.forEach(resetBook);
+    PARK.trees.forEach(function (t) { t.shake = 0; });
+    player.x = SPAWN.x;
+    player.y = SPAWN.y;
+    player.moving = false;
+    state.inTent = null;
+    state.won = false;
+    tentEl.classList.remove('show');
+    clearTimeout(winTimer);
+    hideWin();
+    campers.concat(rangers, waiters).forEach(resetWalker);
+    skaters.forEach(resetSkater);
+    particles = [];
+    currentZoneId = null;
+    renderChips();
+    showToast(msg || 'New hunt! Find the four Lyn Painter books.');
+  }
+
+  // ---------- Detection ----------
+  function checkCaught() {
+    if (state.inTent || state.won) return;
+    var px = player.x, py = player.y;
+
+    var watchers = campers.concat(rangers);
+    for (var i = 0; i < watchers.length; i++) {
+      var n = watchers[i];
+      var d = dist(px, py, n.x, n.y);
+      var label = n.kind === 'ranger' ? 'ranger' : 'camper';
+      if (d < PLAYER_R + n.r + 4) { caught('You ran into a ' + label + '!'); return; }
+      if (d < n.range && d > 0) {
+        var cosA = ((px - n.x) * n.hx + (py - n.y) * n.hy) / d;
+        if (cosA > Math.cos(n.half)) {
+          caught('A ' + label + ' spotted you!');
+          return;
+        }
+      }
+    }
+
+    for (var j = 0; j < waiters.length; j++) {
+      if (dist(px, py, waiters[j].x, waiters[j].y) < PLAYER_R + waiters[j].r + 4) {
+        caught('You ran into a waiter!');
+        return;
+      }
+    }
+
+    for (var k = 0; k < skaters.length; k++) {
+      var s = skaters[k];
+      if (dist(px, py, s.x, s.y) < PLAYER_R + s.r) {
+        caught(s.name + ' crashed into you!');
+        return;
+      }
+    }
   }
 
   // ---------- Movement ----------
@@ -320,41 +757,43 @@
   // ---------- Update ----------
   function update(dt) {
     time += dt;
+    if (state.busted) return;
 
-    var dx = 0, dy = 0;
-    if (isDown('left')) dx -= 1;
-    if (isDown('right')) dx += 1;
-    if (isDown('up')) dy -= 1;
-    if (isDown('down')) dy += 1;
+    updateNPCs(dt);
+    PARK.trees.forEach(function (t) { t.shake = Math.max(0, t.shake - dt); });
+    updateParticles(dt);
 
-    var moving = dx !== 0 || dy !== 0;
-    if (dx !== 0 && dy !== 0) {
-      dx *= 0.7071;
-      dy *= 0.7071;
-    }
-    player.moving = moving;
-    if (moving) {
-      player.walk += dt * 12;
-      if (dx !== 0) player.facing = dx < 0 ? -1 : 1;
-      moveWithCollision(dx * PLAYER_SPEED * dt, dy * PLAYER_SPEED * dt);
-    }
+    if (!state.inTent) {
+      var dx = 0, dy = 0;
+      if (isDown('left')) dx -= 1;
+      if (isDown('right')) dx += 1;
+      if (isDown('up')) dy -= 1;
+      if (isDown('down')) dy += 1;
 
-    // Book pickups
-    BOOKS.forEach(function (b) {
-      if (b.found) return;
-      var ddx = player.x - b.x, ddy = player.y - b.y;
-      if (ddx * ddx + ddy * ddy < PICKUP_R * PICKUP_R) {
-        b.found = true;
-        renderChips();
-        showToast('Found ' + b.title + '!');
-        if (allFound()) {
-          clearTimeout(winTimer);
-          winTimer = setTimeout(showWin, 900);
-        }
+      var moving = dx !== 0 || dy !== 0;
+      if (dx !== 0 && dy !== 0) {
+        dx *= 0.7071;
+        dy *= 0.7071;
       }
-    });
+      player.moving = moving;
+      if (moving) {
+        player.walk += dt * 12;
+        if (dx !== 0) player.facing = dx < 0 ? -1 : 1;
+        moveWithCollision(dx * PLAYER_SPEED * dt, dy * PLAYER_SPEED * dt);
+      }
 
-    // Zone banner
+      // Pick up visible books
+      BOOKS.forEach(function (b) {
+        if (b.onGround && !b.found && dist(player.x, player.y, b.x, b.y) < PICKUP_R) {
+          collectBook(b);
+        }
+      });
+    } else {
+      player.moving = false;
+    }
+
+    checkCaught();
+
     var z = zoneAt(player.x, player.y);
     var zid = z ? z.id : null;
     if (zid !== currentZoneId) {
@@ -362,19 +801,20 @@
       if (z) showBanner(z.name);
     }
 
-    // Compass to nearest unfound book
     updateCompass();
-
+    updatePrompt();
     updateLeaves(dt);
   }
 
   function updateCompass() {
-    var best = null, bestD = Infinity;
+    var best = null, bestD = Infinity, bestX = 0, bestY = 0;
     BOOKS.forEach(function (b) {
       if (b.found) return;
-      var ddx = b.x - player.x, ddy = b.y - player.y;
-      var d = Math.sqrt(ddx * ddx + ddy * ddy);
-      if (d < bestD) { bestD = d; best = b; }
+      // Hidden books point to their zone, so the search still has to happen
+      var tx = b.onGround ? b.x : ZONE_CENTER[b.zone].x;
+      var ty = b.onGround ? b.y : ZONE_CENTER[b.zone].y;
+      var d = dist(player.x, player.y, tx, ty);
+      if (d < bestD) { bestD = d; best = b; bestX = tx; bestY = ty; }
     });
     if (!best) {
       arrowEl.style.display = 'none';
@@ -382,10 +822,31 @@
       return;
     }
     arrowEl.style.display = 'block';
-    var angle = Math.atan2(best.y - player.y, best.x - player.x) * 180 / Math.PI + 90;
+    var angle = Math.atan2(bestY - player.y, bestX - player.x) * 180 / Math.PI + 90;
     arrowEl.style.transform = 'rotate(' + angle.toFixed(1) + 'deg)';
-    var hint = bestD < 150 ? 'Very close' : (bestD < 400 ? 'Getting warmer' : 'Far away');
-    distanceEl.textContent = hint + ': ' + best.title;
+    if (best.onGround) {
+      var hint = bestD < 150 ? 'Very close' : (bestD < 400 ? 'Getting warmer' : 'Far away');
+      distanceEl.textContent = hint + ': ' + best.title;
+    } else {
+      distanceEl.textContent = best.hint;
+    }
+  }
+
+  function updatePrompt() {
+    var text = '';
+    if (state.inTent) {
+      text = 'Press E or Esc to step out of the tent';
+    } else if (!state.busted && !state.won) {
+      var target = nearestInteractable();
+      if (target && target.kind === 'tree') text = 'Press E or tap Search to shake the tree';
+      else if (target) text = 'Press E or tap Search to look in the ' + target.ref.name.toLowerCase();
+    }
+    if (text) {
+      promptEl.textContent = text;
+      promptEl.classList.add('show');
+    } else {
+      promptEl.classList.remove('show');
+    }
   }
 
   function updateLeaves(dt) {
@@ -401,7 +862,23 @@
     }
   }
 
-  // ---------- Drawing: world ground ----------
+  function resetLeaves() {
+    leaves = [];
+    var r = rng(99);
+    for (var i = 0; i < 45; i++) {
+      leaves.push({
+        x: r() * 780,
+        y: 620 + r() * 580,
+        s: 0.6 + r() * 0.8,
+        ph: r() * 6,
+        sp: 20 + r() * 25,
+        rot: r() * 6,
+        col: LEAF_COLORS[i % LEAF_COLORS.length]
+      });
+    }
+  }
+
+  // ---------- Drawing: ground ----------
   function drawRoad() {
     ctx.fillStyle = '#c9a677';
     ctx.fillRect(0, 0, WORLD_W, WORLD_H);
@@ -426,48 +903,107 @@
     ctx.fill();
   }
 
+  function drawDusk() {
+    ctx.fillStyle = 'rgba(20,30,80,0.16)';
+    ctx.fillRect(0, 0, 780, 580);
+  }
+
+  function drawStands() {
+    RINK_STANDS.forEach(function (s) {
+      var rowH = s.h / s.rows;
+      for (var r = 0; r < s.rows; r++) {
+        ctx.fillStyle = r % 2 ? '#7f8c99' : '#97a3ae';
+        ctx.fillRect(s.x, s.y + r * rowH, s.w, rowH);
+      }
+    });
+    fans.forEach(drawFan);
+  }
+
+  function drawFan(f) {
+    var bob = Math.sin(time * 3 + f.ph) * 0.6;
+    fillRound(f.x - 6, f.y - 1 + bob, 12, 10, 4, f.shirt);
+    circle(f.x, f.y - 5 + bob, 4.5, f.skin);
+  }
+
+  function drawGoals() {
+    // Goal mouths
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.fillRect(880, GOAL_Y, 14, GOAL_H);
+    ctx.fillRect(1526, GOAL_Y, 14, GOAL_H);
+
+    // Net backs
+    GOAL_BACKS.forEach(function (g) {
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(g.x, g.y, g.w, g.h);
+      ctx.strokeStyle = 'rgba(211,47,47,0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(g.x, g.y, g.w, g.h);
+      ctx.beginPath();
+      for (var y = g.y + 6; y < g.y + g.h; y += 8) {
+        ctx.moveTo(g.x, y);
+        ctx.lineTo(g.x + g.w, y);
+      }
+      ctx.stroke();
+    });
+
+    // Red posts
+    ctx.fillStyle = '#d32f2f';
+    ctx.fillRect(880, GOAL_Y - 3, 14, 3);
+    ctx.fillRect(880, GOAL_Y + GOAL_H, 14, 3);
+    ctx.fillRect(1526, GOAL_Y - 3, 14, 3);
+    ctx.fillRect(1526, GOAL_Y + GOAL_H, 14, 3);
+  }
+
   function drawRinkGround() {
-    ctx.fillStyle = '#b9c2ca';
+    ctx.fillStyle = '#aab4bd';
     ctx.fillRect(820, 0, 780, 580);
-    fillRound(RINK.boards.x, RINK.boards.y, RINK.boards.w, RINK.boards.h, 40, '#2b3a46');
-    // Gate opening on the left boards
-    ctx.fillStyle = '#cfd6dc';
-    ctx.fillRect(850, 300, 14, 40);
-    fillRound(RINK.ice.x, RINK.ice.y, RINK.ice.w, RINK.ice.h, 36, '#e6f5fb');
+    drawStands();
+
+    ctx.fillStyle = '#2b3a46';
+    RINK_WALLS.forEach(function (w) { ctx.fillRect(w.x, w.y, w.w, w.h); });
+
+    // Entrance gate posts
+    ctx.fillStyle = '#d32f2f';
+    ctx.fillRect(1156, 494, 6, 26);
+    ctx.fillRect(1258, 494, 6, 26);
+
+    // Ice
+    ctx.fillStyle = '#e6f5fb';
+    ctx.fillRect(ICE.x, ICE.y, ICE.w, ICE.h);
 
     // Skate scratches
     ctx.strokeStyle = 'rgba(120,160,190,0.25)';
     ctx.lineWidth = 2;
     var r = rng(5);
     for (var i = 0; i < 14; i++) {
-      var sx = 864 + r() * 692, sy = 44 + r() * 512;
+      var sx = ICE.x + r() * ICE.w, sy = ICE.y + r() * ICE.h;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.bezierCurveTo(sx + r() * 120, sy - r() * 60, sx + r() * 160, sy + r() * 80, sx + r() * 200, sy + r() * 40 - 20);
       ctx.stroke();
     }
 
-    // Red center line and blue lines
+    // Center red line, blue lines
     ctx.fillStyle = 'rgba(211,47,47,0.85)';
-    ctx.fillRect(1207, 44, 6, 512);
+    ctx.fillRect(1207, ICE.y, 6, ICE.h);
     ctx.fillStyle = 'rgba(30,136,229,0.75)';
-    ctx.fillRect(1004, 44, 12, 512);
-    ctx.fillRect(1404, 44, 12, 512);
+    ctx.fillRect(1014, ICE.y, 12, ICE.h);
+    ctx.fillRect(1394, ICE.y, 12, ICE.h);
 
     // Center face-off circle
     ctx.strokeStyle = 'rgba(30,136,229,0.8)';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(1210, 300, 70, 0, Math.PI * 2);
+    ctx.arc(1210, 307, 60, 0, Math.PI * 2);
     ctx.stroke();
-    circle(1210, 300, 6, 'rgba(211,47,47,0.85)');
+    circle(1210, 307, 6, 'rgba(211,47,47,0.85)');
 
     // Corner face-off circles
-    [[950, 160], [1470, 160], [950, 440], [1470, 440]].forEach(function (p) {
+    [[960, 190], [1460, 190], [960, 424], [1460, 424]].forEach(function (p) {
       ctx.strokeStyle = 'rgba(211,47,47,0.8)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(p[0], p[1], 36, 0, Math.PI * 2);
+      ctx.arc(p[0], p[1], 30, 0, Math.PI * 2);
       ctx.stroke();
       circle(p[0], p[1], 4, 'rgba(211,47,47,0.85)');
     });
@@ -475,20 +1011,13 @@
     // Goal creases
     ctx.fillStyle = 'rgba(30,136,229,0.25)';
     ctx.beginPath();
-    ctx.arc(864, 300, 50, -Math.PI / 2, Math.PI / 2);
+    ctx.arc(ICE.x, 307, 50, -Math.PI / 2, Math.PI / 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(1556, 300, 50, Math.PI / 2, Math.PI * 1.5);
+    ctx.arc(ICE.x + ICE.w, 307, 50, Math.PI / 2, Math.PI * 1.5);
     ctx.fill();
 
-    // Nets
-    ctx.fillStyle = 'rgba(255,255,255,0.85)';
-    ctx.fillRect(864, 280, 12, 40);
-    ctx.fillRect(1544, 280, 12, 40);
-    ctx.strokeStyle = '#d32f2f';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(864, 280, 12, 40);
-    ctx.strokeRect(1544, 280, 12, 40);
+    drawGoals();
   }
 
   function drawParkGround() {
@@ -501,7 +1030,6 @@
       ctx.ellipse(r() * 780, 620 + r() * 580, 6 + r() * 10, 3 + r() * 4, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Dirt path leading to the bench
     ctx.fillStyle = 'rgba(160,120,70,0.5)';
     ctx.beginPath();
     ctx.ellipse(PARK.bench.x, PARK.bench.y + 20, 60, 40, 0, 0, Math.PI * 2);
@@ -531,7 +1059,6 @@
     ctx.fillStyle = g;
     ctx.fill();
 
-    // Ripples (clipped to lake)
     ctx.save();
     lakePath();
     ctx.clip();
@@ -559,18 +1086,14 @@
         ctx.fillRect(x, y, size, size);
       }
     }
-    // Walls
-    var wall = '#5d4037';
-    ctx.fillStyle = wall;
+    ctx.fillStyle = '#5d4037';
     ctx.fillRect(820, 620, 780, 16);
     ctx.fillRect(820, 620, 16, 220);
     ctx.fillRect(820, 900, 16, 284);
     ctx.fillRect(1584, 620, 16, 580);
     ctx.fillRect(820, 1184, 780, 16);
-    // Door mat at side entrance
     ctx.fillStyle = '#8d6e63';
     ctx.fillRect(836, 840, 10, 60);
-    // Warm lamp pools above each table
     DINER.tables.forEach(function (t) {
       var g = ctx.createRadialGradient(t[0], t[1], 10, t[0], t[1], 110);
       g.addColorStop(0, 'rgba(255,220,130,0.22)');
@@ -580,6 +1103,16 @@
       ctx.arc(t[0], t[1], 110, 0, Math.PI * 2);
       ctx.fill();
     });
+  }
+
+  function drawVision(n) {
+    var a = Math.atan2(n.hy, n.hx);
+    ctx.beginPath();
+    ctx.moveTo(n.x, n.y);
+    ctx.arc(n.x, n.y, n.range, a - n.half, a + n.half);
+    ctx.closePath();
+    ctx.fillStyle = n.kind === 'ranger' ? 'rgba(255,70,70,0.14)' : 'rgba(255,200,70,0.12)';
+    ctx.fill();
   }
 
   // ---------- Drawing: objects ----------
@@ -594,20 +1127,22 @@
     triangle(x - 21, y - 32, x + 21, y - 32, x, y - 76, '#37935c');
   }
 
-  function drawFallTree(x, y, colorIdx) {
+  function drawFallTree(t) {
     var pal = PARK.palette;
+    var x = t.x, y = t.y;
+    var sway = t.shake > 0 ? Math.sin(t.shake * 40) * 4 * (t.shake / 0.6) : 0;
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     ctx.beginPath();
     ctx.ellipse(x + 6, y + 6, 30, 11, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#5d4037';
     ctx.fillRect(x - 4, y - 14, 8, 22);
-    var c = pal[colorIdx % pal.length];
-    var c2 = pal[(colorIdx + 1) % pal.length];
-    circle(x, y - 42, 30, c);
-    circle(x - 18, y - 30, 20, c2);
-    circle(x + 18, y - 30, 20, c2);
-    circle(x - 6, y - 56, 16, pal[(colorIdx + 2) % pal.length]);
+    var c = pal[t.c % pal.length];
+    var c2 = pal[(t.c + 1) % pal.length];
+    circle(x + sway, y - 42, 30, c);
+    circle(x - 18 + sway * 0.7, y - 30, 20, c2);
+    circle(x + 18 + sway * 0.7, y - 30, 20, c2);
+    circle(x - 6 + sway * 1.2, y - 56, 16, pal[(t.c + 2) % pal.length]);
   }
 
   function drawTent(t) {
@@ -616,9 +1151,7 @@
     ctx.ellipse(t.x + t.w / 2, t.y + t.h + 4, t.w * 0.55, 8, 0, 0, Math.PI * 2);
     ctx.fill();
     triangle(t.x, t.y + t.h, t.x + t.w / 2, t.y, t.x + t.w, t.y + t.h, t.color);
-    // Shade side
     triangle(t.x + t.w / 2, t.y, t.x + t.w, t.y + t.h, t.x + t.w / 2, t.y + t.h, 'rgba(0,0,0,0.12)');
-    // Door
     var dw = t.w * 0.22;
     triangle(t.x + t.w / 2 - dw, t.y + t.h, t.x + t.w / 2, t.y + t.h * 0.45, t.x + t.w / 2 + dw, t.y + t.h, 'rgba(40,30,20,0.55)');
   }
@@ -661,36 +1194,37 @@
     }
   }
 
-  function drawLog() {
-    var L = CAMP.log;
-    fillRound(L.x, L.y, L.w, L.h, 10, '#7b4f2a');
+  function drawLogBench(b) {
+    var horiz = b.w >= b.h;
+    fillRound(b.x, b.y, b.w, b.h, 10, '#7b4f2a');
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     for (var i = 0; i < 4; i++) {
-      ctx.fillRect(L.x + 12 + i * 24, L.y + 4, 3, L.h - 8);
+      if (horiz) {
+        ctx.fillRect(b.x + 12 + i * (b.w - 24) / 3, b.y + 4, 3, b.h - 8);
+      } else {
+        ctx.fillRect(b.x + 4, b.y + 12 + i * (b.h - 24) / 3, b.w - 8, 3);
+      }
     }
-    circle(L.x + L.w - 8, L.y + L.h / 2, 7, '#c69a6b');
+    if (horiz) circle(b.x + b.w - 8, b.y + b.h / 2, 7, '#c69a6b');
+    else circle(b.x + b.w / 2, b.y + b.h - 8, 7, '#c69a6b');
   }
 
   function drawBench() {
     var bx = PARK.bench.x - 60, by = PARK.bench.y;
     ctx.fillStyle = 'rgba(0,0,0,0.2)';
     ctx.fillRect(bx + 4, by + 30, 120, 8);
-    // legs
     ctx.fillStyle = '#4e342e';
     ctx.fillRect(bx + 10, by + 10, 6, 26);
     ctx.fillRect(bx + 104, by + 10, 6, 26);
-    // seat
     fillRound(bx, by, 120, 14, 4, '#8d5524');
-    // backrest (on the side facing away from the lake)
     fillRound(bx, by + 22, 120, 12, 4, '#8d5524');
     ctx.fillStyle = 'rgba(255,255,255,0.15)';
     ctx.fillRect(bx + 4, by + 2, 112, 3);
-    // plaque
     ctx.fillStyle = '#d7b35a';
     ctx.fillRect(bx + 52, by + 22, 16, 5);
   }
 
-  function drawDinerTable(t) {
+  function drawDinerTable(t, hasCake) {
     var x = t[0], y = t[1];
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
     ctx.beginPath();
@@ -702,15 +1236,54 @@
     }
     circle(x, y, 34, '#a1887f');
     circle(x, y, 26, '#fff6e6');
-    circle(x - 8, y - 4, 3, '#c0392b');
-    circle(x + 9, y + 6, 3, '#2e7d4f');
+    if (hasCake) {
+      drawCake(x, y);
+    } else {
+      circle(x - 8, y - 4, 3, '#c0392b');
+      circle(x + 9, y + 6, 3, '#2e7d4f');
+    }
+  }
+
+  function drawCake(x, y) {
+    // Base and top tiers
+    fillRound(x - 16, y - 12, 32, 12, 4, '#b57edc');
+    fillRound(x - 11, y - 22, 22, 10, 4, '#9b59d0');
+    // Frosting drips
+    ctx.fillStyle = '#e0b3ff';
+    ctx.fillRect(x - 13, y - 13, 3, 5);
+    ctx.fillRect(x - 3, y - 13, 3, 5);
+    ctx.fillRect(x + 7, y - 13, 3, 5);
+    // Sprinkles
+    circle(x - 8, y - 6, 1.2, '#ffd166');
+    circle(x + 4, y - 5, 1.2, '#06d6a0');
+    circle(x + 10, y - 7, 1.2, '#ff5a5f');
+    circle(x - 2, y - 18, 1.2, '#8ee3ef');
+    // Mane
+    circle(x - 9, y - 22, 3.5, '#ff7fd4');
+    circle(x + 9, y - 22, 3.5, '#ff7fd4');
+    circle(x, y - 26, 3, '#ff7fd4');
+    // Horn
+    triangle(x - 3, y - 24, x + 3, y - 24, x, y - 38, '#ffd700');
+    // Eyes
+    circle(x - 4, y - 18, 1.3, '#222');
+    circle(x + 4, y - 18, 1.3, '#222');
+    // Label when close
+    if (dist(player.x, player.y, x, y) < 90) {
+      ctx.font = 'bold 9px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      ctx.strokeText('Purple unicorn cake', x, y - 46);
+      ctx.fillStyle = '#5b2a86';
+      ctx.fillText('Purple unicorn cake', x, y - 46);
+    }
   }
 
   function drawCounter() {
     var c = DINER.counter;
     fillRound(c.x, c.y, c.w, c.h, 6, '#8d6e63');
     fillRound(c.x, c.y, c.w, 10, 4, '#a1887f');
-    // bottles and a bell on the counter top
     var r = rng(3);
     for (var i = 0; i < 9; i++) {
       var bx = c.x + 40 + i * 70;
@@ -736,13 +1309,132 @@
     ctx.fillRect(-10, -14, 24, 32);
     ctx.fillStyle = b.color;
     ctx.fillRect(-12, -16, 24, 32);
-    ctx.fillStyle = '#fff8e1';
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.fillRect(-10, -14, 20, 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = b.ink;
     ctx.font = 'bold 12px Arial, Helvetica, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(b.initial, 0, 1);
+    ctx.restore();
+  }
+
+  function drawPerson(n) {
+    var swing = n.moving ? Math.sin(n.walk) * 3.5 : 0;
+    var x = n.x, y = n.y;
+    var pants = n.kind === 'ranger' ? '#5a4632' : (n.kind === 'waiter' ? '#222' : '#3b4a6b');
+    var skin = '#f1c27d';
+
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + 11, 10, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Legs
+    ctx.fillStyle = pants;
+    ctx.fillRect(x - 5 + swing * 0.5, y + 2, 4, 10);
+    ctx.fillRect(x + 1 - swing * 0.5, y + 2, 4, 10);
+
+    // Arms
+    ctx.fillStyle = n.shirt;
+    ctx.fillRect(x - 10, y - 5 - swing * 0.3, 3, 9);
+    ctx.fillRect(x + 7, y - 5 + swing * 0.3, 3, 9);
+
+    // Torso
+    fillRound(x - 8, y - 7, 16, 14, 5, n.shirt);
+    if (n.kind === 'waiter') {
+      fillRound(x - 6, y - 3, 12, 10, 3, '#222');
+    }
+    if (n.kind === 'ranger') {
+      circle(x + 4, y - 2, 2, '#f7c948');
+    }
+
+    // Head
+    circle(x, y - 13, 6.5, skin);
+    if (n.hat === 'ranger') {
+      ctx.fillStyle = '#7a5a2e';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 17, 11, 3.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(x - 6, y - 23, 12, 7);
+    } else if (n.hat === 'sun') {
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.ellipse(x, y - 17, 10, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (n.hat === 'cap') {
+      ctx.fillStyle = '#2d6cdf';
+      ctx.fillRect(x - 6, y - 20, 12, 4);
+    }
+
+    // Eyes face the direction of travel
+    var ex = n.hx * 1.5;
+    circle(x - 2.5 + ex, y - 13.5, 1, '#222');
+    circle(x + 2.5 + ex, y - 13.5, 1, '#222');
+
+    // Waiter tray
+    if (n.kind === 'waiter') {
+      var tx = x + 12, ty = y - 6;
+      ctx.fillStyle = '#c0c7cf';
+      ctx.beginPath();
+      ctx.ellipse(tx, ty, 7, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      circle(tx, ty - 2, 2, '#ffffff');
+    }
+  }
+
+  function drawSkater(s) {
+    var name = s.name.toUpperCase();
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    // Shadow on the ice
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.beginPath();
+    ctx.ellipse(2, 10, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(s.ang);
+
+    // Skates
+    ctx.fillStyle = '#1b1b1b';
+    ctx.fillRect(-7, -9, 14, 3);
+    ctx.fillRect(-7, 6, 14, 3);
+
+    // Jersey (burgundy) with white trim
+    ctx.fillStyle = '#800020';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 10, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-9, -6, 18, 1.2);
+    ctx.fillRect(-9, 5, 18, 1.2);
+
+    // Name on the back of the jersey, reads along the skating direction
+    ctx.font = 'bold 6px Arial, Helvetica, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var tw = ctx.measureText(name).width;
+    var sc = Math.min(1, 16 / tw);
+    ctx.save();
+    ctx.scale(sc, 1);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(name, 0, 0.5);
+    ctx.restore();
+
+    // Helmet
+    circle(4, 0, 5, '#ffffff');
+    ctx.fillStyle = '#800020';
+    ctx.fillRect(2.5, -4.5, 2.5, 9);
+
+    // Stick
+    ctx.strokeStyle = '#8b5a2b';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-4, 9);
+    ctx.lineTo(-15, 13);
+    ctx.stroke();
+
     ctx.restore();
   }
 
@@ -773,6 +1465,63 @@
     circle(p.x + 3 + ex, p.y - 13 + bob, 1.6, '#222');
   }
 
+  // ---------- Drawing: lights, fireflies, particles ----------
+  function drawFairyLights() {
+    ctx.strokeStyle = 'rgba(40,40,40,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    LIGHT_STRINGS.forEach(function (s) {
+      var p0 = stringPoint(s[0], s[1], 0);
+      ctx.moveTo(p0.x, p0.y);
+      for (var i = 1; i <= 20; i++) {
+        var p = stringPoint(s[0], s[1], i / 20);
+        ctx.lineTo(p.x, p.y);
+      }
+    });
+    ctx.stroke();
+
+    lightBulbs.forEach(function (b) {
+      var twinkle = 0.55 + 0.45 * Math.sin(time * 2.2 + b.ph);
+      ctx.globalAlpha = 0.15 * twinkle;
+      circle(b.x, b.y, 6, b.col);
+      ctx.globalAlpha = 0.6 + 0.4 * twinkle;
+      circle(b.x, b.y, 2.2, b.col);
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function drawFireflies() {
+    ctx.globalCompositeOperation = 'lighter';
+    fireflies.forEach(function (f) {
+      var x = f.cx + Math.cos(time * f.sp + f.ph) * f.rad + Math.sin(time * 0.3 + f.ph) * 20;
+      var y = f.cy + Math.sin(time * f.sp * 1.3 + f.ph) * f.rad * 0.6;
+      var glow = Math.max(0, Math.sin(time * 2.4 + f.ph * 2));
+      var g = ctx.createRadialGradient(x, y, 0, x, y, 12);
+      g.addColorStop(0, 'rgba(255,240,140,' + (0.85 * glow).toFixed(2) + ')');
+      g.addColorStop(1, 'rgba(255,240,140,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,220,' + (0.4 + 0.6 * glow).toFixed(2) + ')';
+      ctx.beginPath();
+      ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function drawParticles() {
+    particles.forEach(function (p) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.fillStyle = p.col;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y, 4, 2, p.rot, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
   function drawLeaves() {
     for (var i = 0; i < leaves.length; i++) {
       var l = leaves[i];
@@ -799,6 +1548,12 @@
     return { zoom: zoom, cx: cx, cy: cy };
   }
 
+  function drawBookItems(items) {
+    BOOKS.forEach(function (b) {
+      if (b.onGround && !b.found) items.push({ y: b.y + 12, fn: function () { drawBook(b); } });
+    });
+  }
+
   function render() {
     var cam = computeCamera();
     var s = dpr * cam.zoom;
@@ -814,6 +1569,8 @@
     drawParkGround();
     drawDinerGround();
     drawLake();
+    drawDusk();
+    campers.concat(rangers).forEach(drawVision);
 
     var items = [];
     CAMP.pines.forEach(function (p) {
@@ -823,23 +1580,32 @@
       items.push({ y: t.y + t.h, fn: function () { drawTent(t); } });
     });
     items.push({ y: CAMP.fire.y + 10, fn: function () { drawCampfire(time); } });
-    items.push({ y: CAMP.log.y + CAMP.log.h, fn: drawLog });
+    CAMP.benches.forEach(function (b) {
+      items.push({ y: b.y + b.h, fn: function () { drawLogBench(b); } });
+    });
     PARK.trees.forEach(function (t) {
-      items.push({ y: t[1], fn: function () { drawFallTree(t[0], t[1], t[2]); } });
+      items.push({ y: t.y, fn: function () { drawFallTree(t); } });
     });
     items.push({ y: PARK.bench.y + 30, fn: drawBench });
-    DINER.tables.forEach(function (t) {
-      items.push({ y: t[1] + 34, fn: function () { drawDinerTable(t); } });
+    DINER.tables.forEach(function (t, i) {
+      items.push({ y: t[1] + 34, fn: function () { drawDinerTable(t, i === DINER.cakeIndex); } });
     });
     items.push({ y: DINER.counter.y + DINER.counter.h, fn: drawCounter });
-    BOOKS.forEach(function (b) {
-      if (!b.found) items.push({ y: b.y + 12, fn: function () { drawBook(b); } });
+    drawBookItems(items);
+    campers.concat(rangers, waiters).forEach(function (n) {
+      items.push({ y: n.y + 12, fn: function () { drawPerson(n); } });
+    });
+    skaters.forEach(function (sk) {
+      items.push({ y: sk.y + 12, fn: function () { drawSkater(sk); } });
     });
     items.push({ y: player.y + 12, fn: drawPlayer });
 
     items.sort(function (a, b) { return a.y - b.y; });
     items.forEach(function (it) { it.fn(); });
 
+    drawFairyLights();
+    drawFireflies();
+    drawParticles();
     drawLeaves();
   }
 
@@ -876,6 +1642,15 @@
     if (dir) {
       keys[dir] = true;
       e.preventDefault();
+      return;
+    }
+    if (e.key === 'Escape' && state.inTent) {
+      exitTent();
+      return;
+    }
+    if (!e.repeat && (e.key === 'e' || e.key === 'E' || e.key === ' ')) {
+      e.preventDefault();
+      doAction();
     }
   });
 
@@ -901,22 +1676,32 @@
     });
   }
 
+  if (actionBtn) {
+    actionBtn.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      doAction();
+    });
+  }
+
+  if (tentExitBtn) {
+    tentExitBtn.addEventListener('click', exitTent);
+  }
+
   restartBtn.addEventListener('click', function () {
-    BOOKS.forEach(function (b) { b.found = false; });
-    player.x = 800;
-    player.y = 600;
-    player.moving = false;
-    currentZoneId = null;
-    clearTimeout(winTimer);
-    hideWin();
-    renderChips();
-    showToast('New hunt! Find the four Lyn Painter books.');
+    resetAll('New hunt! Find the four Lyn Painter books.');
   });
 
   // ---------- Boot ----------
+  BOOKS.forEach(resetBook);
+  buildSolids();
+  buildNPCs();
+  buildFans();
+  buildLights();
+  buildFireflies();
+  resetLeaves();
   window.addEventListener('resize', resize);
   resize();
   renderChips();
-  showToast('Find the four Lyn Painter books!');
+  showToast('Find the four Lyn Painter books. Stay away from campers, rangers, skaters and waiters!');
   requestAnimationFrame(frame);
 })();

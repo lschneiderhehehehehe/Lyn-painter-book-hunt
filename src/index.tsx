@@ -27,6 +27,25 @@ app.get('/', (c) => {
 
       <div id="zone-banner" role="status"></div>
       <div id="toast" role="status"></div>
+      <div id="prompt" role="status"></div>
+
+      <button type="button" id="action-btn" aria-label="Search or interact (E)">Search (E)</button>
+
+      <section id="tent-panel" aria-live="polite">
+        <div class="overlay-card">
+          <h2 id="tent-title"></h2>
+          <p id="tent-text"></p>
+          <button type="button" id="tent-exit-btn">Step out</button>
+        </div>
+      </section>
+
+      <section id="busted-overlay" aria-live="assertive">
+        <div class="overlay-card busted-card">
+          <h2>Busted!</h2>
+          <p id="busted-text"></p>
+          <p class="busted-sub">Back to the start...</p>
+        </div>
+      </section>
 
       <div id="dpad" aria-label="Touch controls">
         <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Up">&#9650;</button>
