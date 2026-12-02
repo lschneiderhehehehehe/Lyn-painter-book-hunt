@@ -62,7 +62,7 @@ app.get('/', (c) => {
         </div>
       </section>
 
-      <script src="/static/game.js"></script>
+      <script src="/static/game.js?v=4"></script>
     </main>,
     { title: 'Lyn Painter Book Hunt' }
   )
