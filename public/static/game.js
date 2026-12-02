@@ -8,6 +8,7 @@
   var PLAYER_SPEED = 190;
   var PICKUP_R = 38;
   var TREE_REACH = 50;
+  var PUCK_R = 7;
   var TENT_REACH = 60;
   var SPAWN = { x: 800, y: 600 };
 
@@ -230,6 +231,14 @@
   ];
   var fans = [];
 
+  // Goalie patrols up and down in front of the Fake Skating goal
+  var GOALIE_X = 1496;
+  var GOALIE_TOP = 236;
+  var GOALIE_BOTTOM = 364;
+  var GOALIE_START_Y = 300;
+
+  var PUCK_SPAWNS = [[1080, 230], [1300, 400], [1010, 420], [1420, 220]];
+
   // ----- Park -----
   var PARK = {
     lake: { cx: 390, cy: 830, s: 9 },
@@ -318,6 +327,8 @@
   var rangers = [];
   var waiters = [];
   var skaters = [];
+  var pucks = [];
+  var goalie = null;
 
   function makeWalker(kind, x, y, opts) {
     return {
@@ -353,8 +364,13 @@
     n.moving = false;
   }
 
-  function makeSkater(name, x, y) {
-    return { kind: 'skater', name: name, sx: x, sy: y, x: x, y: y, r: 14, vx: 0, vy: 0, speed: 90, target: null, ang: 0 };
+  function makeSkater(name, x, y, num) {
+    return {
+      kind: 'skater', name: name, num: num,
+      sx: x, sy: y, x: x, y: y, r: 14,
+      vx: 0, vy: 0, speed: 90, target: null, ang: 0,
+      chase: null, chaseT: 0, cooldown: 0, hit: 0
+    };
   }
 
   function resetSkater(s) {
@@ -364,6 +380,105 @@
     s.vy = 0;
     s.target = null;
     s.ang = 0;
+    s.chase = null;
+    s.chaseT = 0;
+    s.cooldown = 0;
+    s.hit = 0;
+  }
+
+  // ----- Goalie -----
+  function makeGoalie() {
+    return { x: GOALIE_X, y: GOALIE_START_Y, r: 12, dir: 1, speed: 85 };
+  }
+
+  function resetGoalie() {
+    goalie.x = GOALIE_X;
+    goalie.y = GOALIE_START_Y;
+    goalie.dir = 1;
+  }
+
+  function updateGoalie(g, dt) {
+    g.y += g.dir * g.speed * dt;
+    if (g.y <= GOALIE_TOP) { g.y = GOALIE_TOP; g.dir = 1; }
+    else if (g.y >= GOALIE_BOTTOM) { g.y = GOALIE_BOTTOM; g.dir = -1; }
+  }
+
+  // ----- Pucks -----
+  function resetPucks() {
+    pucks = PUCK_SPAWNS.map(function (p) {
+      return { x: p[0], y: p[1], vx: 0, vy: 0 };
+    });
+  }
+
+  function bounceAlong(p, ox, oy, push) {
+    p.x += ox * push;
+    p.y += oy * push;
+    var vn = p.vx * ox + p.vy * oy;
+    if (vn < 0) {
+      p.vx -= 1.8 * vn * ox;
+      p.vy -= 1.8 * vn * oy;
+    }
+  }
+
+  function bouncePuckRect(p, w) {
+    var nx = clamp(p.x, w.x, w.x + w.w);
+    var ny = clamp(p.y, w.y, w.y + w.h);
+    var dx = p.x - nx, dy = p.y - ny;
+    var d2 = dx * dx + dy * dy;
+    if (d2 === 0 || d2 >= PUCK_R * PUCK_R) return;
+    var d = Math.sqrt(d2);
+    bounceAlong(p, dx / d, dy / d, PUCK_R - d);
+  }
+
+  function bounceCircle(p, cx, cy, cr) {
+    var dx = p.x - cx, dy = p.y - cy;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    var min = PUCK_R + cr;
+    if (d === 0 || d >= min) return;
+    bounceAlong(p, dx / d, dy / d, min - d);
+  }
+
+  function collidePuck(p) {
+    if (p.x - PUCK_R < ICE.x) { p.x = ICE.x + PUCK_R; if (p.vx < 0) p.vx = -p.vx * 0.8; }
+    if (p.x + PUCK_R > ICE.x + ICE.w) { p.x = ICE.x + ICE.w - PUCK_R; if (p.vx > 0) p.vx = -p.vx * 0.8; }
+    if (p.y - PUCK_R < ICE.y) { p.y = ICE.y + PUCK_R; if (p.vy < 0) p.vy = -p.vy * 0.8; }
+    if (p.y + PUCK_R > ICE.y + ICE.h) { p.y = ICE.y + ICE.h - PUCK_R; if (p.vy > 0) p.vy = -p.vy * 0.8; }
+    RINK_WALLS.forEach(function (w) { bouncePuckRect(p, w); });
+    GOAL_BACKS.forEach(function (w) { bouncePuckRect(p, w); });
+    bounceCircle(p, goalie.x, goalie.y, goalie.r);
+    skaters.forEach(function (s) { bounceCircle(p, s.x, s.y, s.r); });
+  }
+
+  function updatePucks(dt) {
+    // Sub-steps keep fast pucks from tunnelling through thin boards
+    var steps = 4;
+    var h = dt / steps;
+    var friction = Math.pow(0.6, dt);
+    pucks.forEach(function (p) {
+      for (var i = 0; i < steps; i++) {
+        p.x += p.vx * h;
+        p.y += p.vy * h;
+        collidePuck(p);
+      }
+      p.vx *= friction;
+      p.vy *= friction;
+      if (Math.abs(p.vx) + Math.abs(p.vy) < 3) { p.vx = 0; p.vy = 0; }
+    });
+  }
+
+  // Walking into a puck nudges it away (never hurts the player)
+  function pushPucks() {
+    var min = PLAYER_R + PUCK_R + 1;
+    pucks.forEach(function (p) {
+      var d = dist(player.x, player.y, p.x, p.y);
+      if (d < min && d > 0) {
+        var ox = (p.x - player.x) / d, oy = (p.y - player.y) / d;
+        p.x = player.x + ox * min;
+        p.y = player.y + oy * min;
+        p.vx = ox * 160;
+        p.vy = oy * 160;
+      }
+    });
   }
 
   function buildNPCs() {
@@ -389,10 +504,17 @@
     ];
 
     skaters = [
-      makeSkater('Richie', 1000, 250),
-      makeSkater('Zeus', 1300, 380),
-      makeSkater('Kyle', 1420, 200)
+      makeSkater('Richie', 1000, 250, 9),
+      makeSkater('Zeus', 1300, 380, 14),
+      makeSkater('Kyle', 1420, 200, 27),
+      makeSkater(null, 1120, 420, 4),
+      makeSkater(null, 1380, 300, 88),
+      makeSkater(null, 1250, 240, 61),
+      makeSkater(null, 1460, 390, 33)
     ];
+
+    goalie = makeGoalie();
+    resetPucks();
   }
 
   function buildFans() {
@@ -499,12 +621,8 @@
     }
   }
 
-  function updateSkater(s, dt) {
-    if (!s.target || dist(s.x, s.y, s.target.x, s.target.y) < 14) {
-      s.target = { x: rand(920, 1500), y: rand(140, 460) };
-      s.speed = rand(70, 115);
-    }
-    var dx = s.target.x - s.x, dy = s.target.y - s.y;
+  function steerSkater(s, tx, ty, dt) {
+    var dx = tx - s.x, dy = ty - s.y;
     var d = Math.sqrt(dx * dx + dy * dy) || 1;
     var k = Math.min(1, dt * 2.2);
     s.vx += ((dx / d) * s.speed - s.vx) * k;
@@ -514,9 +632,57 @@
     if (Math.sqrt(s.vx * s.vx + s.vy * s.vy) > 8) s.ang = Math.atan2(s.vy, s.vx);
   }
 
+  function updateSkater(s, dt) {
+    s.cooldown = Math.max(0, s.cooldown - dt);
+    s.hit = Math.max(0, s.hit - dt);
+
+    // Go after the nearest loose puck, then take a swing at it
+    if (!s.chase && s.cooldown <= 0) {
+      var best = null, bestD = 320;
+      pucks.forEach(function (p) {
+        var d = dist(s.x, s.y, p.x, p.y);
+        if (d < bestD) { bestD = d; best = p; }
+      });
+      if (best) { s.chase = best; s.chaseT = 0; }
+    }
+
+    if (s.chase) {
+      var p = s.chase;
+      s.chaseT += dt;
+      if (dist(s.x, s.y, p.x, p.y) < 22) {
+        var a = rand(0, Math.PI * 2), power = rand(180, 280);
+        p.vx = Math.cos(a) * power;
+        p.vy = Math.sin(a) * power;
+        s.chase = null;
+        s.cooldown = rand(1.5, 3.5);
+        s.hit = 0.3;
+        s.target = null;
+        s.speed = rand(70, 115);
+      } else if (s.chaseT > 8) {
+        s.chase = null;
+        s.cooldown = 1;
+        s.target = null;
+      } else {
+        s.speed = 150;
+        steerSkater(s, p.x, p.y, dt);
+        return;
+      }
+    }
+
+    // Otherwise skate around the ice
+    if (!s.target || dist(s.x, s.y, s.target.x, s.target.y) < 14) {
+      s.target = { x: rand(920, 1500), y: rand(140, 460) };
+      s.speed = rand(70, 115);
+    }
+    steerSkater(s, s.target.x, s.target.y, dt);
+  }
+
+
+
   function updateNPCs(dt) {
     campers.concat(rangers, waiters).forEach(function (n) { stepWalker(n, dt); });
     skaters.forEach(function (s) { updateSkater(s, dt); });
+    updateGoalie(goalie, dt);
   }
 
   // ---------- Particles ----------
@@ -696,6 +862,8 @@
     hideWin();
     campers.concat(rangers, waiters).forEach(resetWalker);
     skaters.forEach(resetSkater);
+    resetPucks();
+    resetGoalie();
     particles = [];
     currentZoneId = null;
     renderChips();
@@ -729,10 +897,15 @@
       }
     }
 
+    if (dist(px, py, goalie.x, goalie.y) < PLAYER_R + goalie.r + 4) {
+      caught('The goalie stopped you!');
+      return;
+    }
+
     for (var k = 0; k < skaters.length; k++) {
       var s = skaters[k];
       if (dist(px, py, s.x, s.y) < PLAYER_R + s.r) {
-        caught(s.name + ' crashed into you!');
+        caught((s.name || 'A hockey player') + ' crashed into you!');
         return;
       }
     }
@@ -760,6 +933,7 @@
     if (state.busted) return;
 
     updateNPCs(dt);
+    updatePucks(dt);
     PARK.trees.forEach(function (t) { t.shake = Math.max(0, t.shake - dt); });
     updateParticles(dt);
 
@@ -781,6 +955,7 @@
         if (dx !== 0) player.facing = dx < 0 ? -1 : 1;
         moveWithCollision(dx * PLAYER_SPEED * dt, dy * PLAYER_SPEED * dt);
       }
+      pushPucks();
 
       // Pick up visible books
       BOOKS.forEach(function (b) {
@@ -1384,7 +1559,7 @@
   }
 
   function drawSkater(s) {
-    var name = s.name.toUpperCase();
+    var name = s.name ? s.name.toUpperCase() : '#' + s.num;
     ctx.save();
     ctx.translate(s.x, s.y);
 
@@ -1436,6 +1611,61 @@
     ctx.stroke();
 
     ctx.restore();
+  }
+
+  function drawPuck(p) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.beginPath();
+    ctx.ellipse(p.x + 2, p.y + 4, PUCK_R, PUCK_R * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#161616';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y, PUCK_R, PUCK_R * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#3a3a3a';
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - 1, PUCK_R * 0.6, PUCK_R * 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawGoalie(g) {
+    var x = g.x, y = g.y;
+    var wiggle = Math.sin(time * 6) * 1.5;
+
+    ctx.fillStyle = 'rgba(0,0,0,0.22)';
+    ctx.beginPath();
+    ctx.ellipse(x + 2, y + 13, 14, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Leg pads
+    fillRound(x - 9, y - 2, 8, 16, 3, '#f4f4f4');
+    fillRound(x + 1, y - 2, 8, 16, 3, '#f4f4f4');
+    ctx.fillStyle = '#d32f2f';
+    ctx.fillRect(x - 9, y + 4, 8, 2);
+    ctx.fillRect(x + 1, y + 4, 8, 2);
+
+    // Red chest protector
+    fillRound(x - 9, y - 12, 18, 14, 5, '#d32f2f');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x - 9, y - 4, 18, 2);
+
+    // Glove and blocker
+    circle(x - 11, y - 9 + wiggle, 4, '#f4f4f4');
+    circle(x + 11, y - 9 - wiggle, 4, '#f4f4f4');
+
+    // Helmet with cage
+    circle(x, y - 17, 7, '#f4f4f4');
+    ctx.strokeStyle = '#555555';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 5, y - 20, 10, 6);
+
+    // Stick
+    ctx.strokeStyle = '#8b5a2b';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x + 11, y - 12);
+    ctx.lineTo(x + 14, y + 10);
+    ctx.stroke();
   }
 
   function drawPlayer() {
@@ -1597,6 +1827,10 @@
     });
     skaters.forEach(function (sk) {
       items.push({ y: sk.y + 12, fn: function () { drawSkater(sk); } });
+    });
+    items.push({ y: goalie.y + 12, fn: function () { drawGoalie(goalie); } });
+    pucks.forEach(function (p) {
+      items.push({ y: p.y + 3, fn: function () { drawPuck(p); } });
     });
     items.push({ y: player.y + 12, fn: drawPlayer });
 
