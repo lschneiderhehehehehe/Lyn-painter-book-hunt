@@ -6,7 +6,47 @@ const app = new Hono()
 app.use(renderer)
 
 app.get('/', (c) => {
-  return c.render(<h1>Hello!</h1>)
+  return c.render(
+    <main id="game-root">
+      <canvas id="game-canvas" aria-label="Treasure hunt game world"></canvas>
+
+      <header id="hud-top">
+        <h1 id="game-title">Lyn Painter Book Hunt</h1>
+        <div id="compass" aria-live="polite">
+          <div id="compass-dial">
+            <div id="compass-arrow"></div>
+          </div>
+          <span id="compass-distance">Searching...</span>
+        </div>
+      </header>
+
+      <aside id="hud-side">
+        <h2>Find the books</h2>
+        <ul id="book-chips"></ul>
+      </aside>
+
+      <div id="zone-banner" role="status"></div>
+      <div id="toast" role="status"></div>
+
+      <div id="dpad" aria-label="Touch controls">
+        <button type="button" class="dpad-btn dpad-up" data-dir="up" aria-label="Up">&#9650;</button>
+        <button type="button" class="dpad-btn dpad-left" data-dir="left" aria-label="Left">&#9664;</button>
+        <button type="button" class="dpad-btn dpad-right" data-dir="right" aria-label="Right">&#9654;</button>
+        <button type="button" class="dpad-btn dpad-down" data-dir="down" aria-label="Down">&#9660;</button>
+      </div>
+
+      <section id="win-screen" aria-live="assertive">
+        <div id="win-card">
+          <h2>You found them all!</h2>
+          <p>All four Lyn Painter books are in your hands. Happy reading.</p>
+          <button type="button" id="restart-btn">Hunt again</button>
+        </div>
+      </section>
+
+      <script src="/static/game.js"></script>
+    </main>,
+    { title: 'Lyn Painter Book Hunt' }
+  )
 })
 
 export default app

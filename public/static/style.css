@@ -1,1 +1,266 @@
 h1 { font-family: Arial, Helvetica, sans-serif; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1d2a33;
+  font-family: Arial, Helvetica, sans-serif;
+  color: #1f2a33;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#game-root {
+  position: fixed;
+  inset: 0;
+}
+
+#game-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ---------- HUD ---------- */
+#hud-top {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  pointer-events: none;
+}
+
+#game-title {
+  margin: 0;
+  font-size: 18px;
+  color: #fff;
+  background: rgba(20, 30, 40, 0.7);
+  padding: 8px 14px;
+  border-radius: 10px;
+}
+
+#compass {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(20, 30, 40, 0.7);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+}
+
+#compass-dial {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid #f7c948;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+#compass-arrow {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 50%;
+  transform: rotate(0deg);
+}
+
+#compass-arrow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  margin-left: -7px;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-bottom: 16px solid #ff5a5f;
+}
+
+#hud-side {
+  position: absolute;
+  top: 80px;
+  left: 12px;
+  width: 210px;
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+#hud-side h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#book-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.book-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #f1f4f6;
+}
+
+.book-chip.found {
+  background: #dff5e3;
+  text-decoration: line-through;
+  color: #2e7d4f;
+}
+
+.book-swatch {
+  width: 14px;
+  height: 18px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+#zone-banner {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translate(-50%, -10px);
+  background: rgba(20, 30, 40, 0.75);
+  color: #fff;
+  padding: 8px 20px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: bold;
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.3s;
+  pointer-events: none;
+}
+
+#zone-banner.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+#toast {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translate(-50%, 20px);
+  background: #fff8e1;
+  color: #5d4037;
+  border: 2px solid #f0b429;
+  padding: 10px 18px;
+  border-radius: 10px;
+  font-size: 15px;
+  opacity: 0;
+  transition: opacity 0.3s, transform 0.3s;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ---------- Touch d-pad ---------- */
+#dpad {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  width: 150px;
+  height: 150px;
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-rows: 1fr 1fr 1fr;
+  gap: 4px;
+}
+
+.dpad-btn {
+  background: rgba(255, 255, 255, 0.25);
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  color: #fff;
+  border-radius: 10px;
+  font-size: 18px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.dpad-btn:active {
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.dpad-up { grid-column: 2; grid-row: 1; }
+.dpad-left { grid-column: 1; grid-row: 2; }
+.dpad-right { grid-column: 3; grid-row: 2; }
+.dpad-down { grid-column: 2; grid-row: 3; }
+
+/* Only show the d-pad on touch-first devices */
+@media (hover: hover) and (pointer: fine) {
+  #dpad { display: none; }
+}
+
+/* ---------- Win screen ---------- */
+#win-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 18, 26, 0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+#win-screen.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#win-card {
+  background: #fff;
+  border-radius: 16px;
+  padding: 28px 32px;
+  text-align: center;
+  max-width: 340px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+#win-card h2 {
+  margin: 0 0 10px;
+  color: #2e7d4f;
+}
+
+#win-card p {
+  margin: 0 0 18px;
+  line-height: 1.4;
+}
+
+#restart-btn {
+  background: #2d6cdf;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#restart-btn:hover {
+  background: #1f55b5;
+}
