@@ -62,7 +62,9 @@ app.get('/', (c) => {
         </div>
       </section>
 
-      <script src="/static/game.js?v=6"></script>
+      <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+      <script src="/static/render3d.js?v=8"></script>
+      <script src="/static/game.js?v=8"></script>
     </main>,
     { title: 'Lyn Painter Book Hunt' }
   )

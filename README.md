@@ -2,9 +2,9 @@
 
 ## Project Overview
 - **Name**: webapp (Lyn Painter Book Hunt)
-- **Goal**: A 2D top-down treasure hunt. Walk around four zones and collect the four Lyn Painter books. Books hide in different spots each game.
+- **Goal**: A 3D treasure hunt, viewed from an angled follow camera. Walk around four zones and collect the four Lyn Painter books. Books hide in different spots each game.
 - **Features**:
-  - Four zones, each drawn on canvas: Campsite, Hockey Rink, Autumn Park, Restaurant
+  - Four zones, each built as a 3D scene with Three.js: Campsite, Hockey Rink, Autumn Park, Restaurant
   - Compass that points to the nearest uncollected book, with a distance hint
   - Book checklist HUD, zone banners, and pickup toasts
   - Hidden books that are found by searching (E or Space). Tents, tree shakes, and cabinets are searched this way
@@ -41,18 +41,21 @@
 
 ## Entry Points
 - `GET /`: the game page (Hono JSX renderer)
-- `GET /static/game.js?v=6`: game logic (canvas rendering, movement, collision, pickups, AI)
-- `GET /static/style.css?v=6`: HUD and layout styles
+- `GET /static/three.min.js` (from jsDelivr CDN, Three.js r158): 3D library
+- `GET /static/render3d.js?v=8`: Three.js scene, models, lights, camera
+- `GET /static/game.js?v=8`: game rules, movement, collision, pickups, AI (no drawing code)
+- `GET /static/style.css?v=8`: HUD and layout styles
 
 Bump the `?v=` numbers in `src/index.tsx` and `src/renderer.tsx` whenever the static files change, so browsers do not reuse old copies.
 
 ## Data Architecture
 - **Data Models**: Zones, books, tents, trees, cabinets, tables, NPCs, and pucks are static or in-memory arrays in `public/static/game.js`. Per-game hiding is set by `placeHidden()`.
+- **Rendering**: `public/static/render3d.js` reads the world through `window.HuntWorld` and maps world (x, y) to 3D (X = x, Z = y). It builds meshes once and updates them every frame.
 - **Storage Services**: None. Progress resets on reload, so no server storage is needed.
 - **Data Flow**: Keyboard or touch input moves the player. Each frame updates NPCs, pucks, and alert timers. Then it checks pickups, searches, catches, and the compass direction.
 
 ## User Guide
-1. Move with the arrow keys or WASD (or the on-screen d-pad on touch devices).
+1. Move with the arrow keys or WASD (or the on-screen d-pad on touch devices). The camera follows you in 3D.
 2. Follow the compass arrow to the nearest book.
 3. Stand next to a tent, tree, or cabinet and press **E** or **Space** (or the on-screen action button) to search it. Press **Esc** to leave a tent.
 4. Avoid rangers (campsite), goalies and skaters (rink), and waiters (restaurant). Touching them restarts the game. Campers only alert the rangers.
@@ -69,8 +72,8 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 ## Deployment
 - **Platform**: Cloudflare Pages (planned)
 - **Status**: Built and running locally on PM2. Pushed to GitHub `main`. Not deployed to Cloudflare. A deploy needs the user's approval.
-- **Tech Stack**: Hono + JSX, Vite, Canvas 2D, vanilla JavaScript
-- **Last Updated**: 2026-12-04
+- **Tech Stack**: Hono + JSX, Vite, Three.js (r158, CDN), vanilla JavaScript
+- **Last Updated**: 2026-12-04 (3D conversion)
 
 ## Features Not Yet Implemented
 - Sound effects and music
@@ -78,10 +81,12 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 - Pickup animations and particles
 - Mobile layout polish and orientation handling
 - Stuck-recovery for rangers that get caught on walls
+- Self-hosted Three.js (currently loaded from the jsDelivr CDN)
+- Real character models and animations (current characters are simple built shapes)
 - The restaurant and rink AI are simple. Waiters and fans do not react to the player beyond the touch or sight rules above.
 
 ## Recommended Next Steps
-- Playtest the round 4 changes (second goalie, random net, city and lake path, cabinets, camper alerts) and fix any balance or visual issues
+- Playtest the 3D view and round 4 changes (second goalie, random net, city and lake path, cabinets, camper alerts) and fix any balance or visual issues
 - Add a short intro card explaining the premise and controls
 - Add sound effects for pickups, searches, and pucks
 - Add a save to localStorage so a hunt can resume
