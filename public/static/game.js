@@ -159,11 +159,11 @@
     { id: 'movies', title: 'Better Than the Movies', initial: 'B', zone: 'camp', color: '#ffd60a', ink: '#3b2a00',
       hint: 'Search the tents at the campsite', startOnGround: false, x: 0, y: 0 },
     { id: 'skating', title: 'Fake Skating', initial: 'F', zone: 'rink', color: '#2a9df4', ink: '#fff',
-      hint: 'Check the goal at the hockey rink', startOnGround: true, x: 1533, y: 300 },
+      hint: 'Check the goals at the hockey rink', startOnGround: true, x: 1546, y: 300 },
     { id: 'trust', title: 'Trust Fall', initial: 'T', zone: 'park', color: '#ff8c1a', ink: '#fff',
       hint: 'Shake the trees in the autumn park', startOnGround: false, x: 586, y: 1098 },
     { id: 'doover', title: 'The Do-Over', initial: 'D', zone: 'diner', color: '#ff69b4', ink: '#fff',
-      hint: 'Look around the restaurant', startOnGround: true, x: 1230, y: 910 }
+      hint: 'Search the cabinets along the back wall', startOnGround: false, x: 0, y: 0 }
   ];
 
   function bookById(id) {
@@ -178,10 +178,13 @@
 
   // ----- Campsite -----
   var CAMP = {
-    pines: [[40, 40], [160, 30], [700, 40], [745, 200], [40, 500], [200, 540], [690, 500]],
+    pines: [
+      [40, 40], [160, 30], [700, 40], [745, 200], [40, 500], [200, 540], [690, 500],
+      [300, 110], [560, 40], [620, 130], [100, 380], [480, 540], [330, 520], [620, 440]
+    ],
     tents: [
       { name: 'Red tent', x: 120, y: 120, w: 120, h: 92, color: '#e05d5d', hasBook: false },
-      { name: 'Yellow tent', x: 430, y: 90, w: 110, h: 84, color: '#ffd21f', hasBook: true },
+      { name: 'Yellow tent', x: 430, y: 90, w: 110, h: 84, color: '#ffd21f', hasBook: false },
       { name: 'Blue tent', x: 560, y: 330, w: 120, h: 90, color: '#5aa9e6', hasBook: false }
     ],
     fire: { x: 340, y: 330 },
@@ -231,11 +234,14 @@
   ];
   var fans = [];
 
-  // Goalie patrols up and down in front of the Fake Skating goal
-  var GOALIE_X = 1496;
+  // Goalies patrol up and down in front of each goal (right goal first)
+  var GOALIE_XS = [1496, 924];
+  var GOALIE_START_YS = [300, 340];
   var GOALIE_TOP = 236;
   var GOALIE_BOTTOM = 364;
-  var GOALIE_START_Y = 300;
+
+  // Fake Skating hides in one of the two nets, chosen each game
+  var SKATING_NET_X = { left: 873, right: 1546 };
 
   var PUCK_SPAWNS = [[1080, 230], [1300, 400], [1010, 420], [1420, 220]];
 
@@ -243,29 +249,58 @@
   var PARK = {
     lake: { cx: 390, cy: 830, s: 9 },
     bench: { x: 390, y: 1046 },
+    // Trust Fall hides in one of these trees, chosen each game
     trees: [
-      { x: 60, y: 680, c: 0, shake: 0 },
-      { x: 190, y: 1000, c: 1, shake: 0 },
-      { x: 700, y: 670, c: 2, shake: 0 },
-      { x: 690, y: 960, c: 3, shake: 0 },
-      { x: 70, y: 1110, c: 0, shake: 0 },
-      { x: 720, y: 1140, c: 1, shake: 0 },
-      { x: 560, y: 1080, c: 2, shake: 0, book: true }   // Trust Fall hides in here
+      { x: 60, y: 680, c: 0, shake: 0, book: false },
+      { x: 160, y: 660, c: 1, shake: 0, book: false },
+      { x: 240, y: 640, c: 2, shake: 0, book: false },
+      { x: 620, y: 650, c: 3, shake: 0, book: false },
+      { x: 700, y: 670, c: 2, shake: 0, book: false },
+      { x: 60, y: 880, c: 1, shake: 0, book: false },
+      { x: 720, y: 840, c: 0, shake: 0, book: false },
+      { x: 70, y: 1000, c: 3, shake: 0, book: false },
+      { x: 190, y: 1000, c: 1, shake: 0, book: false },
+      { x: 690, y: 960, c: 3, shake: 0, book: false },
+      { x: 600, y: 1030, c: 2, shake: 0, book: false },
+      { x: 520, y: 1030, c: 0, shake: 0, book: false },
+      { x: 230, y: 1050, c: 1, shake: 0, book: false }
     ],
     palette: ['#e4572e', '#f29c38', '#c0392b', '#f7c948']
   };
 
   // ----- Restaurant -----
+  // Tables are scattered rather than in a grid. Some have seated diners.
   var DINER = {
     tables: [
-      [930, 820], [1080, 820], [1230, 820], [1380, 820],
-      [930, 1000], [1080, 1000], [1230, 1000], [1380, 1000]
+      [900, 800], [1070, 790], [1250, 800], [1430, 775],
+      [880, 955], [1020, 1010], [1180, 945], [1340, 1030],
+      [1490, 955], [1200, 1110]
     ],
     cakeIndex: 3,   // unicorn cake on a back table
-    counter: { x: 860, y: 660, w: 700, h: 48 }
+    // a = chair index (0 bottom-right, 1 bottom-left, 2 top-left, 3 top-right)
+    seats: [
+      { t: 0, a: 1 }, { t: 2, a: 2 }, { t: 4, a: 3 },
+      { t: 5, a: 0 }, { t: 7, a: 3 }, { t: 9, a: 2 }, { t: 8, a: 1 }
+    ]
   };
+  var SEAT_SHIRTS = ['#3a86ff', '#ff006e', '#8338ec', '#06d6a0', '#ffbe0b', '#fb5607', '#219ebc'];
+
+  // Cabinets line the back wall; The Do-Over hides in one of them
+  var CABINETS = [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+    return { x: 862 + i * 100, y: 636, w: 90, h: 36, hasBook: false };
+  });
+
+  // City skyline behind the bench, along the south edge of the park
+  var CITY = [
+    { x: 0, w: 95, top: 1120 }, { x: 95, w: 70, top: 1095 },
+    { x: 165, w: 105, top: 1110 }, { x: 270, w: 55, top: 1088 },
+    { x: 325, w: 140, top: 1100 }, { x: 465, w: 90, top: 1085 },
+    { x: 555, w: 85, top: 1095 }, { x: 640, w: 140, top: 1070 }
+  ];
 
   var LAKE_PTS = makeHeart(PARK.lake.cx, PARK.lake.cy, PARK.lake.s);
+  // Walkable path that loops around the heart lake
+  var PARK_PATH_PTS = makeHeart(PARK.lake.cx, PARK.lake.cy, PARK.lake.s * 1.32);
   var LEAF_COLORS = ['#e4572e', '#f29c38', '#c0392b', '#f7c948'];
 
   // ---------- Collision solids ----------
@@ -291,6 +326,7 @@
     solids.push({ t: 'poly', pts: LAKE_PTS });
     rect(PARK.bench.x - 60, PARK.bench.y, 120, 36);
     PARK.trees.forEach(function (t) { circ(t.x, t.y, 13); });
+    CITY.forEach(function (b) { rect(b.x, b.top, b.w, 1200 - b.top); });
 
     // Restaurant
     rect(820, 620, 780, 16);
@@ -298,7 +334,7 @@
     rect(820, 900, 16, 284);
     rect(1584, 620, 16, 580);
     rect(820, 1184, 780, 16);
-    rect(DINER.counter.x, DINER.counter.y, DINER.counter.w, DINER.counter.h);
+    CABINETS.forEach(function (c) { rect(c.x, c.y, c.w, c.h); });
     DINER.tables.forEach(function (t) { circ(t[0], t[1], 34); });
   }
 
@@ -328,7 +364,7 @@
   var waiters = [];
   var skaters = [];
   var pucks = [];
-  var goalie = null;
+  var goalies = [];
 
   function makeWalker(kind, x, y, opts) {
     return {
@@ -348,7 +384,9 @@
       range: opts.range || 0,
       half: opts.half || 0,
       shirt: opts.shirt,
-      hat: opts.hat || 'none'
+      hat: opts.hat || 'none',
+      alertT: 0,
+      spotT: 0
     };
   }
 
@@ -362,6 +400,8 @@
     n.hx = 1;
     n.hy = 0;
     n.moving = false;
+    n.alertT = 0;
+    n.spotT = 0;
   }
 
   function makeSkater(name, x, y, num) {
@@ -386,15 +426,22 @@
     s.hit = 0;
   }
 
-  // ----- Goalie -----
-  function makeGoalie() {
-    return { x: GOALIE_X, y: GOALIE_START_Y, r: 12, dir: 1, speed: 85 };
+  // ----- Goalies -----
+  function makeGoalies() {
+    return GOALIE_XS.map(function (x, i) {
+      return {
+        x: x, y: GOALIE_START_YS[i], sx: x, sy: GOALIE_START_YS[i],
+        r: 12, dir: i === 0 ? 1 : -1, speed: i === 0 ? 85 : 75
+      };
+    });
   }
 
-  function resetGoalie() {
-    goalie.x = GOALIE_X;
-    goalie.y = GOALIE_START_Y;
-    goalie.dir = 1;
+  function resetGoalies() {
+    goalies.forEach(function (g, i) {
+      g.x = g.sx;
+      g.y = g.sy;
+      g.dir = i === 0 ? 1 : -1;
+    });
   }
 
   function updateGoalie(g, dt) {
@@ -445,7 +492,7 @@
     if (p.y + PUCK_R > ICE.y + ICE.h) { p.y = ICE.y + ICE.h - PUCK_R; if (p.vy > 0) p.vy = -p.vy * 0.8; }
     RINK_WALLS.forEach(function (w) { bouncePuckRect(p, w); });
     GOAL_BACKS.forEach(function (w) { bouncePuckRect(p, w); });
-    bounceCircle(p, goalie.x, goalie.y, goalie.r);
+    goalies.forEach(function (g) { bounceCircle(p, g.x, g.y, g.r); });
     skaters.forEach(function (s) { bounceCircle(p, s.x, s.y, s.r); });
   }
 
@@ -497,10 +544,13 @@
       makeWalker('ranger', 590, 190, { speed: 50, path: patrolRanger2, range: 170, half: 0.6, shirt: '#2f6b3a', hat: 'ranger' })
     ];
 
+    // Servers walk clear aisles between the scattered tables
     waiters = [
-      makeWalker('waiter', 880, 760, { speed: 66, path: [{ x: 880, y: 760 }, { x: 1520, y: 760 }, { x: 1520, y: 910 }, { x: 880, y: 910 }], shirt: '#ffffff', hat: 'none' }),
-      makeWalker('waiter', 900, 1095, { speed: 60, path: [{ x: 900, y: 1095 }, { x: 1540, y: 1095 }], shirt: '#ffffff', hat: 'none' }),
-      makeWalker('waiter', 1155, 730, { speed: 56, path: [{ x: 1155, y: 730 }, { x: 1155, y: 1060 }], shirt: '#ffffff', hat: 'none' })
+      makeWalker('waiter', 860, 870, { speed: 66, path: [{ x: 860, y: 870 }, { x: 1520, y: 870 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 1125, 745, { speed: 60, path: [{ x: 1125, y: 745 }, { x: 1125, y: 1170 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 1260, 1085, { speed: 58, path: [{ x: 1260, y: 1085 }, { x: 1530, y: 1085 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 860, 743, { speed: 56, path: [{ x: 860, y: 743 }, { x: 1380, y: 743 }], shirt: '#ffffff', hat: 'none' }),
+      makeWalker('waiter', 1260, 1140, { speed: 62, path: [{ x: 1260, y: 1140 }, { x: 1530, y: 1140 }], shirt: '#ffffff', hat: 'none' })
     ];
 
     skaters = [
@@ -513,7 +563,7 @@
       makeSkater(null, 1460, 390, 33)
     ];
 
-    goalie = makeGoalie();
+    goalies = makeGoalies();
     resetPucks();
   }
 
@@ -679,10 +729,37 @@
 
 
 
+  // Rangers chase toward the player after a camper has alerted them
+  function chaseStep(n, dt) {
+    var dx = player.x - n.x, dy = player.y - n.y;
+    var d = Math.sqrt(dx * dx + dy * dy);
+    if (d < 1) { n.moving = false; return; }
+    n.hx = dx / d;
+    n.hy = dy / d;
+    var step = n.speed * 1.3 * dt;
+    var nx = n.x + n.hx * step, ny = n.y + n.hy * step;
+    var moved = true;
+    if (!collides(nx, ny, n.r)) { n.x = nx; n.y = ny; }
+    else if (!collides(nx, n.y, n.r)) { n.x = nx; }
+    else if (!collides(n.x, ny, n.r)) { n.y = ny; }
+    else moved = false;
+    n.moving = moved;
+    if (moved) n.walk += dt * 12;
+  }
+
   function updateNPCs(dt) {
-    campers.concat(rangers, waiters).forEach(function (n) { stepWalker(n, dt); });
+    campers.forEach(function (c) {
+      c.spotT = Math.max(0, c.spotT - dt);
+      stepWalker(c, dt);
+    });
+    rangers.forEach(function (r) {
+      r.alertT = Math.max(0, r.alertT - dt);
+      if (r.alertT > 0) chaseStep(r, dt);
+      else stepWalker(r, dt);
+    });
+    waiters.forEach(function (w) { stepWalker(w, dt); });
     skaters.forEach(function (s) { updateSkater(s, dt); });
-    updateGoalie(goalie, dt);
+    goalies.forEach(function (g) { updateGoalie(g, dt); });
   }
 
   // ---------- Particles ----------
@@ -709,6 +786,29 @@
   }
 
   // ---------- Search actions ----------
+  // Each new game hides the books in random spots (tent, tree, cabinet, net)
+  function placeHidden() {
+    var treeIdx = Math.floor(Math.random() * PARK.trees.length);
+    PARK.trees.forEach(function (t, i) { t.book = i === treeIdx; t.shake = 0; });
+
+    var tentIdx = Math.floor(Math.random() * CAMP.tents.length);
+    CAMP.tents.forEach(function (t, i) { t.hasBook = i === tentIdx; });
+
+    var cabIdx = Math.floor(Math.random() * CABINETS.length);
+    CABINETS.forEach(function (c, i) { c.hasBook = i === cabIdx; });
+
+    var netSide = Math.random() < 0.5 ? 'left' : 'right';
+    bookById('skating').x = SKATING_NET_X[netSide];
+  }
+
+  function searchCabinet(c) {
+    var doover = bookById('doover');
+    if (c.hasBook && !doover.found) {
+      collectBook(doover);
+    } else {
+      showToast('Just plates, napkins and a jar of cherries.');
+    }
+  }
   function nearestInteractable() {
     var best = null, bestD = Infinity;
     PARK.trees.forEach(function (t) {
@@ -718,6 +818,10 @@
     CAMP.tents.forEach(function (t) {
       var d = dist(player.x, player.y, t.x + t.w / 2, t.y + t.h + 6);
       if (d < TENT_REACH && d < bestD) { bestD = d; best = { kind: 'tent', ref: t }; }
+    });
+    CABINETS.forEach(function (c) {
+      var d = dist(player.x, player.y, c.x + c.w / 2, c.y + c.h + 6);
+      if (d < TENT_REACH && d < bestD) { bestD = d; best = { kind: 'cabinet', ref: c }; }
     });
     return best;
   }
@@ -754,6 +858,7 @@
 
   function enterTent(t) {
     state.inTent = t;
+    rangers.forEach(function (r) { r.alertT = 0; });
     var movies = bookById('movies');
     var text;
     if (t.hasBook) {
@@ -787,6 +892,7 @@
     var target = nearestInteractable();
     if (!target) return;
     if (target.kind === 'tree') shakeTree(target.ref);
+    else if (target.kind === 'cabinet') searchCabinet(target.ref);
     else enterTent(target.ref);
   }
 
@@ -851,6 +957,7 @@
 
   function resetAll(msg) {
     BOOKS.forEach(resetBook);
+    placeHidden();
     PARK.trees.forEach(function (t) { t.shake = 0; });
     player.x = SPAWN.x;
     player.y = SPAWN.y;
@@ -863,7 +970,7 @@
     campers.concat(rangers, waiters).forEach(resetWalker);
     skaters.forEach(resetSkater);
     resetPucks();
-    resetGoalie();
+    resetGoalies();
     particles = [];
     currentZoneId = null;
     renderChips();
@@ -871,23 +978,37 @@
   }
 
   // ---------- Detection ----------
+  function inSight(n, px, py) {
+    var d = dist(px, py, n.x, n.y);
+    if (d >= n.range || d <= 0) return false;
+    var cosA = ((px - n.x) * n.hx + (py - n.y) * n.hy) / d;
+    return cosA > Math.cos(n.half);
+  }
+
+  // Campers don't bust you. If one sees you, every ranger is alerted to your spot.
+  function campersSpot() {
+    if (state.inTent || state.won || state.busted) return;
+    var spotted = false;
+    campers.forEach(function (c) {
+      if (inSight(c, player.x, player.y)) {
+        spotted = true;
+        c.spotT = 1.2;
+      }
+    });
+    if (!spotted) return;
+    var alreadyAlerted = rangers.some(function (r) { return r.alertT > 0; });
+    rangers.forEach(function (r) { r.alertT = 6; });
+    if (!alreadyAlerted) showToast('A camper spotted you! The rangers are coming!');
+  }
   function checkCaught() {
     if (state.inTent || state.won) return;
     var px = player.x, py = player.y;
 
-    var watchers = campers.concat(rangers);
-    for (var i = 0; i < watchers.length; i++) {
-      var n = watchers[i];
-      var d = dist(px, py, n.x, n.y);
-      var label = n.kind === 'ranger' ? 'ranger' : 'camper';
-      if (d < PLAYER_R + n.r + 4) { caught('You ran into a ' + label + '!'); return; }
-      if (d < n.range && d > 0) {
-        var cosA = ((px - n.x) * n.hx + (py - n.y) * n.hy) / d;
-        if (cosA > Math.cos(n.half)) {
-          caught('A ' + label + ' spotted you!');
-          return;
-        }
-      }
+    // Only rangers can bust you. Campers just alert them.
+    for (var i = 0; i < rangers.length; i++) {
+      var n = rangers[i];
+      if (dist(px, py, n.x, n.y) < PLAYER_R + n.r + 4) { caught('You ran into a ranger!'); return; }
+      if (inSight(n, px, py)) { caught('A ranger spotted you!'); return; }
     }
 
     for (var j = 0; j < waiters.length; j++) {
@@ -897,9 +1018,11 @@
       }
     }
 
-    if (dist(px, py, goalie.x, goalie.y) < PLAYER_R + goalie.r + 4) {
-      caught('The goalie stopped you!');
-      return;
+    for (var g = 0; g < goalies.length; g++) {
+      if (dist(px, py, goalies[g].x, goalies[g].y) < PLAYER_R + goalies[g].r + 4) {
+        caught('The goalie stopped you!');
+        return;
+      }
     }
 
     for (var k = 0; k < skaters.length; k++) {
@@ -967,6 +1090,7 @@
       player.moving = false;
     }
 
+    campersSpot();
     checkCaught();
 
     var z = zoneAt(player.x, player.y);
@@ -1014,6 +1138,7 @@
     } else if (!state.busted && !state.won) {
       var target = nearestInteractable();
       if (target && target.kind === 'tree') text = 'Press E or tap Search to shake the tree';
+      else if (target && target.kind === 'cabinet') text = 'Press E or tap Search to open the cabinet';
       else if (target) text = 'Press E or tap Search to look in the ' + target.ref.name.toLowerCase();
     }
     if (text) {
@@ -1209,6 +1334,45 @@
     ctx.beginPath();
     ctx.ellipse(PARK.bench.x, PARK.bench.y + 20, 60, 40, 0, 0, Math.PI * 2);
     ctx.fill();
+    drawParkPath();
+    drawCity();
+  }
+
+  function traceLoop(pts) {
+    ctx.beginPath();
+    pts.forEach(function (p, i) {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+  }
+
+  function drawParkPath() {
+    ctx.lineJoin = 'round';
+    traceLoop(PARK_PATH_PTS);
+    ctx.lineWidth = 22;
+    ctx.strokeStyle = '#d8b983';
+    ctx.stroke();
+    traceLoop(PARK_PATH_PTS);
+    ctx.lineWidth = 16;
+    ctx.strokeStyle = '#e9d3a3';
+    ctx.stroke();
+  }
+
+  function drawCity() {
+    var palette = ['#56657a', '#67788e', '#4b5a72'];
+    CITY.forEach(function (b, i) {
+      ctx.fillStyle = palette[i % palette.length];
+      ctx.fillRect(b.x, b.top, b.w, 1200 - b.top);
+      ctx.fillStyle = '#3d4a5e';
+      ctx.fillRect(b.x, b.top, b.w, 4);
+      ctx.fillStyle = 'rgba(255,226,140,0.85)';
+      for (var wy = b.top + 10; wy < 1188; wy += 14) {
+        for (var wx = b.x + 8; wx < b.x + b.w - 8; wx += 12) {
+          if ((wx * 7 + wy * 3) % 5 !== 0) ctx.fillRect(wx, wy, 5, 6);
+        }
+      }
+    });
   }
 
   function lakePath() {
@@ -1455,17 +1619,21 @@
     }
   }
 
-  function drawCounter() {
-    var c = DINER.counter;
-    fillRound(c.x, c.y, c.w, c.h, 6, '#8d6e63');
-    fillRound(c.x, c.y, c.w, 10, 4, '#a1887f');
-    var r = rng(3);
-    for (var i = 0; i < 9; i++) {
-      var bx = c.x + 40 + i * 70;
-      var col = ['#2e7d4f', '#c0392b', '#f0b429', '#5aa9e6'][Math.floor(r() * 4)];
-      fillRound(bx, c.y - 16, 10, 16, 3, col);
-    }
-    circle(c.x + c.w - 40, c.y - 6, 6, '#e0c060');
+  function drawCabinet(c) {
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    ctx.fillRect(c.x, c.y + c.h, c.w, 3);
+    fillRound(c.x, c.y, c.w, c.h, 3, '#6d4c41');
+    ctx.fillStyle = '#8d6e63';
+    ctx.fillRect(c.x + 4, c.y + 4, c.w / 2 - 6, c.h - 8);
+    ctx.fillRect(c.x + c.w / 2 + 2, c.y + 4, c.w / 2 - 6, c.h - 8);
+    circle(c.x + c.w / 2 - 5, c.y + c.h / 2, 2, '#f0d890');
+    circle(c.x + c.w / 2 + 5, c.y + c.h / 2, 2, '#f0d890');
+  }
+
+  function drawSeated(x, y, a, shirt) {
+    var sx = x + Math.cos(a) * 46, sy = y + Math.sin(a) * 46;
+    fillRound(sx - 6, sy - 4, 12, 10, 4, shirt);
+    circle(sx, sy - 8, 5, '#f1c27d');
   }
 
   function drawBook(b) {
@@ -1555,6 +1723,13 @@
       ctx.ellipse(tx, ty, 7, 4, 0, 0, Math.PI * 2);
       ctx.fill();
       circle(tx, ty - 2, 2, '#ffffff');
+    }
+    if (n.spotT > 0) {
+      ctx.font = 'bold 13px Arial, Helvetica, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ff3b3b';
+      ctx.fillText('!', x, y - 30);
     }
   }
 
@@ -1820,7 +1995,18 @@
     DINER.tables.forEach(function (t, i) {
       items.push({ y: t[1] + 34, fn: function () { drawDinerTable(t, i === DINER.cakeIndex); } });
     });
-    items.push({ y: DINER.counter.y + DINER.counter.h, fn: drawCounter });
+    DINER.seats.forEach(function (s, k) {
+      var t = DINER.tables[s.t];
+      items.push({
+        y: t[1] + 50,
+        fn: function () {
+          drawSeated(t[0], t[1], Math.PI / 4 + s.a * Math.PI / 2, SEAT_SHIRTS[k % SEAT_SHIRTS.length]);
+        }
+      });
+    });
+    CABINETS.forEach(function (c) {
+      items.push({ y: c.y + c.h, fn: function () { drawCabinet(c); } });
+    });
     drawBookItems(items);
     campers.concat(rangers, waiters).forEach(function (n) {
       items.push({ y: n.y + 12, fn: function () { drawPerson(n); } });
@@ -1828,7 +2014,9 @@
     skaters.forEach(function (sk) {
       items.push({ y: sk.y + 12, fn: function () { drawSkater(sk); } });
     });
-    items.push({ y: goalie.y + 12, fn: function () { drawGoalie(goalie); } });
+    goalies.forEach(function (g) {
+      items.push({ y: g.y + 12, fn: function () { drawGoalie(g); } });
+    });
     pucks.forEach(function (p) {
       items.push({ y: p.y + 3, fn: function () { drawPuck(p); } });
     });
@@ -1927,6 +2115,7 @@
 
   // ---------- Boot ----------
   BOOKS.forEach(resetBook);
+  placeHidden();
   buildSolids();
   buildNPCs();
   buildFans();
@@ -1936,6 +2125,6 @@
   window.addEventListener('resize', resize);
   resize();
   renderChips();
-  showToast('Find the four Lyn Painter books. Stay away from campers, rangers, skaters and waiters!');
+  showToast('Find the four Lyn Painter books. Rangers, skaters, goalies and waiters are watching!');
   requestAnimationFrame(frame);
 })();
