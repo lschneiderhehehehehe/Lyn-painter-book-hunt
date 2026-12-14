@@ -4,7 +4,10 @@
 - **Name**: webapp (Lyn Painter Book Hunt)
 - **Goal**: A 3D treasure hunt, viewed from an angled follow camera. Each book is one level. Walk around four zones and collect the four Lyn Painter books. Books hide in different spots each game.
 - **Features**:
-  - Four zones, each built as a 3D scene with Three.js: Campsite, Hockey Rink, Autumn Park, Restaurant
+  - Main menu on load: pick which book to look for first. The other books follow in their default order. The menu reopens from the Menu button, the Esc key, or the win screen.
+  - Four separate areas, each built as a 3D scene with Three.js: Campsite, Hockey Rink, Autumn Park, Restaurant
+    - Hedge rows and a pine wall split the areas. Sand gates let you walk between them (campsite to rink, campsite to park, park to restaurant).
+    - Scenery: distant mountains with snowy caps, drifting clouds, rocks, bushes, flower patches, lamp posts, a rink scoreboard, a diner sign and potted plants.
   - Compass that points to the nearest uncollected book, with a distance hint
   - Book checklist HUD, zone banners, and pickup toasts
   - Hidden books that are found by searching (E or Space). Tents, tree shakes, and cabinets are searched this way
@@ -26,7 +29,7 @@
   - Keyboard (arrows or WASD) and on-screen d-pad for touch devices
 
 ## Levels
-The four books are played in order. Only the current level's book can be found, shaken out, or picked up.
+The menu sets the first book. The other three follow in their default order. Only the current level's book can be found, shaken out, or picked up. Each level starts at its own area's spawn point.
 
 | Level | Book | Zone | Hiding Spot (changes each game) |
 |-------|------|------|--------------------------------|
@@ -37,7 +40,7 @@ The four books are played in order. Only the current level's book can be found, 
 
 - Finishing a level shows a "Level N complete!" card. "Next level" moves you to the next zone's start point.
 - Getting busted restarts only the current level. Books already found stay found.
-- Finishing level 4 shows the win screen. "Hunt again" starts a new game at level 1 with new hiding spots.
+- Finishing the last level shows the win screen. "Main menu" opens the menu so you can pick a book to start a new game with new hiding spots.
 
 ## URLs
 - **Local dev**: http://localhost:3000/
@@ -47,10 +50,10 @@ The four books are played in order. Only the current level's book can be found, 
 
 ## Entry Points
 - `GET /`: the game page (Hono JSX renderer)
-- `GET /static/three.min.js` (from jsDelivr CDN, Three.js r158): 3D library
-- `GET /static/render3d.js?v=9`: Three.js scene, models, lights, camera
-- `GET /static/game.js?v=9`: game rules, movement, collision, pickups, AI (no drawing code)
-- `GET /static/style.css?v=9`: HUD and layout styles
+- Three.js r158 is loaded from the jsDelivr CDN (`https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js`), not from `/static/`
+- `GET /static/render3d.js?v=10`: Three.js scene, models, lights, camera, scenery
+- `GET /static/game.js?v=10`: game rules, menu, movement, collision, pickups, AI (no drawing code)
+- `GET /static/style.css?v=10`: HUD, menu, and layout styles
 
 Bump the `?v=` numbers in `src/index.tsx` and `src/renderer.tsx` whenever the static files change, so browsers do not reuse old copies.
 
@@ -61,11 +64,12 @@ Bump the `?v=` numbers in `src/index.tsx` and `src/renderer.tsx` whenever the st
 - **Data Flow**: Keyboard or touch input moves the player. Each frame updates NPCs, pucks, and alert timers. Then it checks pickups, searches, catches, and the compass direction.
 
 ## User Guide
-1. Move with the arrow keys or WASD (or the on-screen d-pad on touch devices). The camera follows you in 3D.
-2. Follow the compass arrow to the nearest book.
-3. Stand next to a tent, tree, or cabinet and press **E** or **Space** (or the on-screen action button) to search it. Press **Esc** to leave a tent.
-4. Avoid rangers (campsite), goalies and skaters (rink), and waiters (restaurant). Touching them restarts the game. Campers only alert the rangers.
-5. Find the book for the current level to finish it, then press "Next level". Find all four to win. "Hunt again" starts over with new hiding spots.
+1. On load, the main menu asks which book to look for first. Click a book to start. Press Esc or the Menu button to come back here.
+2. Move with the arrow keys or WASD (or the on-screen d-pad on touch devices). The camera follows you in 3D. Use the gates in the hedges to move between areas.
+3. Follow the compass arrow to the nearest book.
+4. Stand next to a tent, tree, or cabinet and press **E** or **Space** (or the on-screen action button) to search it. Press **Esc** to leave a tent.
+5. Avoid rangers (campsite), goalies and skaters (rink), and waiters (restaurant). Touching them restarts the level. Campers only alert the rangers.
+6. Find the book for the current level to finish it, then press "Next level". Find all four to win. "Main menu" starts a new hunt with new hiding spots.
 
 ## Development
 ```txt
@@ -79,7 +83,7 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 - **Platform**: Cloudflare Pages (planned)
 - **Status**: Built and running locally on PM2. Pushed to GitHub `main`. Not deployed to Cloudflare. A deploy needs the user's approval.
 - **Tech Stack**: Hono + JSX, Vite, Three.js (r158, CDN), vanilla JavaScript
-- **Last Updated**: 2026-12-04 (levels)
+- **Last Updated**: 2026-12-14 (main menu, area walls, more 3D scenery)
 
 ## Features Not Yet Implemented
 - Sound effects and music
@@ -89,11 +93,13 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 - Stuck-recovery for rangers that get caught on walls
 - Self-hosted Three.js (currently loaded from the jsDelivr CDN)
 - Real character models and animations (current characters are simple built shapes)
+- Mountains and clouds are distant backdrops only. The camera does not show much of them, and they have not been checked in a full playthrough
 - The restaurant and rink AI are simple. Waiters and fans do not react to the player beyond the touch or sight rules above.
 
 ## Recommended Next Steps
-- Playtest the level flow and 3D view
-- Add a level-select or progress save so a player can resume a level (second goalie, random net, city and lake path, cabinets, camper alerts) and fix any balance or visual issues
+- Playtest the menu, the level flow, and the 3D view, then tune balance
+- Add a progress save so a player can resume a hunt after reloading
+- Play through levels 3 and 4 end to end in a headless test (only reachability and the level-1 flow are checked so far)
 - Add a short intro card explaining the premise and controls
 - Add sound effects for pickups, searches, and pucks
 - Add a save to localStorage so a hunt can resume

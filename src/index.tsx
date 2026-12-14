@@ -30,6 +30,7 @@ app.get('/', (c) => {
       <div id="prompt" role="status"></div>
 
       <button type="button" id="action-btn" aria-label="Search or interact (E)">Search (E)</button>
+      <button type="button" id="menu-btn" aria-label="Open the main menu (Esc)">Menu</button>
 
       <section id="tent-panel" aria-live="polite">
         <div class="overlay-card">
@@ -66,13 +67,26 @@ app.get('/', (c) => {
         <div id="win-card">
           <h2>You found them all!</h2>
           <p>All four Lyn Painter books are in your hands. Happy reading.</p>
-          <button type="button" id="restart-btn">Hunt again</button>
+          <button type="button" id="restart-btn">Main menu</button>
+        </div>
+      </section>
+
+      <section id="menu-screen" aria-labelledby="menu-title">
+        <div class="menu-card">
+          <h2 id="menu-title">Lyn Painter Book Hunt</h2>
+          <p class="menu-intro">Four books are hidden in four areas: the campsite, the hockey rink, the autumn park and the restaurant. Choose the book you want to look for first. The others follow in order.</p>
+          <div id="menu-books" class="menu-books"></div>
+          <p class="menu-note">Picking a book starts a new hunt.</p>
+          <div class="menu-actions">
+            <button type="button" id="menu-resume-btn">Keep hunting</button>
+          </div>
+          <p class="menu-controls">Move: arrow keys or WASD. Search: E or Space. Menu: Esc.</p>
         </div>
       </section>
 
       <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
-      <script src="/static/render3d.js?v=9"></script>
-      <script src="/static/game.js?v=9"></script>
+      <script src="/static/render3d.js?v=10"></script>
+      <script src="/static/game.js?v=10"></script>
     </main>,
     { title: 'Lyn Painter Book Hunt' }
   )

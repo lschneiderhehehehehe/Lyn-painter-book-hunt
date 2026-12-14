@@ -89,6 +89,33 @@
     return add(scene, m, x + w / 2, y || 0, z + d / 2);
   }
 
+  // Ground texture with random speckles (grass, leaves)
+  function speckleTex(base, specks, seed) {
+    var r = rng(seed);
+    return canvasTex(128, 128, function (g) {
+      g.fillStyle = base;
+      g.fillRect(0, 0, 128, 128);
+      for (var i = 0; i < 260; i++) {
+        g.fillStyle = specks[i % specks.length];
+        g.fillRect(r() * 124, r() * 124, 2 + r() * 2, 2 + r() * 2);
+      }
+    });
+  }
+
+  // Textured flat ground piece, tiled every `tile` world units
+  function texGround(x, z, w, d, tex, tile, y) {
+    var t = tex.clone();
+    t.wrapS = T.RepeatWrapping;
+    t.wrapT = T.RepeatWrapping;
+    t.repeat.set(w / tile, d / tile);
+    t.needsUpdate = true;
+    var g = new T.PlaneGeometry(w, d);
+    g.rotateX(-PI / 2);
+    var m = new T.Mesh(g, new T.MeshStandardMaterial({ map: t, roughness: 0.95 }));
+    m.receiveShadow = true;
+    return add(scene, m, x + w / 2, y || 0, z + d / 2);
+  }
+
   // Flat polygon from {x, y} points (y becomes Z)
   function polyGeo(pts) {
     var s = new T.Shape();
@@ -313,9 +340,11 @@
   // ---------- Ground ----------
   function buildGround() {
     ground(-1200, -1200, 4000, 4000, '#c9a677', -0.3);
-    ground(0, 0, 780, 580, '#8fcf7a', 0);      // campsite
+    var grass = speckleTex('#8fcf7a', ['#7dbf69', '#a6dd8c', '#6fb35c'], 3);
+    var leafy = speckleTex('#c9a13f', ['#b8912f', '#dbb653', '#a8792a'], 9);
+    texGround(0, 0, 780, 580, grass, 60, 0);   // campsite
     ground(820, 0, 780, 580, '#aab4bd', 0);    // rink floor and stands
-    ground(0, 620, 780, 580, '#c9a13f', 0);    // autumn park
+    texGround(0, 620, 780, 580, leafy, 60, 0); // autumn park
 
     // restaurant checkered floor
     var tex = canvasTex(128, 128, function (g) {
@@ -907,6 +936,173 @@
     });
   }
 
+  // ---------- Area walls, gates and scenery ----------
+  // Hedge rows separate the four areas. The bumps on top read as bushes.
+  function buildHedges() {
+    var greens = ['#3f8f45', '#4aa04f', '#2f7a3a', '#5aae5e'];
+    W.HEDGES.forEach(function (h) {
+      box(scene, h.w, 20, h.h, '#2c5e30', h.x + h.w / 2, 10, h.y + h.h / 2);
+      var alongX = h.w >= h.h;
+      var len = alongX ? h.w : h.h;
+      var n = Math.max(1, Math.floor(len / 20));
+      for (var i = 0; i <= n; i++) {
+        var t = i / n;
+        var x = alongX ? h.x + t * len : h.x + h.w / 2;
+        var z = alongX ? h.y + h.h / 2 : h.y + t * len;
+        sph(scene, i % 2 ? 11 : 13, greens[i % greens.length], x, 20, z);
+      }
+    });
+  }
+
+  // Sand path through each gap, with wooden posts at both ends
+  function buildGates() {
+    W.GATES.forEach(function (g) {
+      ground(g.x, g.y, g.w, g.h, '#e8d3a0', 0.25);
+      var vertical = g.h >= g.w;
+      var ends = vertical
+        ? [[g.x + g.w / 2, g.y], [g.x + g.w / 2, g.y + g.h]]
+        : [[g.x, g.y + g.h / 2], [g.x + g.w, g.y + g.h / 2]];
+      ends.forEach(function (p) {
+        box(scene, 10, 34, 10, '#6d4321', p[0], 17, p[1]);
+        box(scene, 12, 4, 12, '#8d5524', p[0], 35, p[1]);
+      });
+    });
+  }
+
+  // Pine wall outside the world edges, so the boundary looks like woodland
+  function buildBorderForest() {
+    var spots = [];
+    for (var x = -150; x <= 1750; x += 90) { spots.push([x, -120], [x + 45, 1330]); }
+    for (var z = -30; z <= 1280; z += 90) { spots.push([-130, z], [1730, z]); }
+    spots.forEach(function (p) { pine(p[0], p[1]); });
+  }
+
+  // Random spot in the camp or park that is clear of solids (tents, trees, benches, lake)
+  function scatterSpot(r, rad) {
+    for (var k = 0; k < 40; k++) {
+      var x = 20 + r() * 740;
+      var z = r() < 0.5 ? 20 + r() * 540 : 640 + r() * 520;
+      if (!W.collides(x, z, rad)) return { x: x, z: z };
+    }
+    return null;
+  }
+
+  // Rocks, bushes and flower patches in the camp and the park
+  function buildFlora() {
+    var r = rng(606);
+    var rockCols = ['#8a8f96', '#9aa0a6', '#7a7f86'];
+    var bushCols = ['#3c7f3c', '#4f9a4a', '#2f6b35'];
+    var petals = ['#ff6fa5', '#fff176', '#ffffff', '#c58af9', '#ff8a65'];
+    var i, p;
+    for (i = 0; i < 22; i++) {
+      p = scatterSpot(r, 12);
+      if (!p) continue;
+      var s = 6 + r() * 7;
+      var rock = new T.Mesh(new T.DodecahedronGeometry(s, 0), mat(rockCols[Math.floor(r() * rockCols.length)]));
+      rock.scale.set(1, 0.6, 1);
+      rock.rotation.set(r() * 3, r() * 3, 0);
+      rock.position.set(p.x, s * 0.3, p.z);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      scene.add(rock);
+    }
+    for (i = 0; i < 14; i++) {
+      p = scatterSpot(r, 16);
+      if (!p) continue;
+      var bc = bushCols[Math.floor(r() * bushCols.length)];
+      sph(scene, 10, bc, p.x, 9, p.z);
+      sph(scene, 8, bc, p.x + 8, 7, p.z + 3);
+      sph(scene, 8, bc, p.x - 7, 7, p.z - 4);
+    }
+    for (i = 0; i < 18; i++) {
+      p = scatterSpot(r, 6);
+      if (!p) continue;
+      for (var k = 0; k < 5; k++) {
+        var fx = p.x + (r() * 16 - 8), fz = p.z + (r() * 16 - 8);
+        cyl(scene, 0.4, 0.4, 6, 4, '#2e7d32', fx, 3, fz);
+        sph(scene, 2.6, petals[Math.floor(r() * petals.length)], fx, 7, fz);
+      }
+    }
+  }
+
+  // Lamp posts with warm glows along the camp and park paths
+  function buildLampPosts() {
+    [[600, 200], [200, 200], [120, 860], [660, 860]].forEach(function (p) {
+      cyl(scene, 1, 1.4, 62, 8, '#2b2b2b', p[0], 31, p[1]);
+      box(scene, 8, 6, 8, '#2b2b2b', p[0], 65, p[1]);
+      var s = glowSprite('#ffd27a', 30, 0.85);
+      s.position.set(p[0], 65, p[1]);
+      scene.add(s);
+    });
+  }
+
+  // Scoreboard hung behind the north stands
+  function buildScoreboard() {
+    var face = textTex('LYN PAINTER ARENA', '#101820', '#ffd60a', 512, 128, 'bold 56px Arial');
+    var board = new T.Mesh(new T.PlaneGeometry(150, 38), new T.MeshBasicMaterial({ map: face }));
+    board.position.set(1210, 62, 26);
+    scene.add(board);
+    box(scene, 156, 44, 4, '#2b3a46', 1210, 62, 24);
+    [1140, 1280].forEach(function (x) { box(scene, 5, 42, 5, '#2b3a46', x, 21, 24); });
+  }
+
+  // Diner sign above the cabinets and potted plants in the corners
+  function buildDinerDecor() {
+    var sign = textTex('THE DO-OVER DINER', '#fff1d6', '#5d4037', 512, 96, 'bold 58px Arial');
+    var face = new T.Mesh(new T.PlaneGeometry(230, 42), new T.MeshBasicMaterial({ map: sign }));
+    face.position.set(1210, 60, 631.5);
+    scene.add(face);
+    box(scene, 234, 46, 3, '#5d4037', 1210, 60, 629);
+    box(scene, 4, 22, 4, '#5d4037', 1100, 26, 630);
+    box(scene, 4, 22, 4, '#5d4037', 1320, 26, 630);
+
+    [[1570, 650], [1572, 1168], [848, 1168]].forEach(function (p) {
+      cyl(scene, 9, 7, 14, 10, '#b5651d', p[0], 7, p[1]);
+      sph(scene, 11, '#2e7d4f', p[0], 20, p[1]);
+      sph(scene, 8, '#3c9d5e', p[0] + 6, 17, p[1] + 3);
+    });
+  }
+
+  // Distant mountains around the woodland, and clouds drifting overhead
+  function buildSkyline() {
+    var r = rng(313);
+    var peaks = [[-420, -520], [260, -640], [900, -600], [1500, -560], [1900, -120],
+      [1960, 500], [1820, 1200], [1100, 1620], [400, 1640], [-300, 1500], [-520, 700], [-560, 120]];
+    peaks.forEach(function (p, i) {
+      var h = 260 + r() * 200;
+      var rad = 230 + r() * 120;
+      var cone = new T.Mesh(new T.ConeGeometry(rad, h, 7), mat(i % 2 ? '#5f7d8c' : '#4e6b7a', { flatShading: true }));
+      cone.position.set(p[0], h / 2 - 20, p[1]);
+      cone.castShadow = false;
+      scene.add(cone);
+      // snowy cap
+      var capH = h * 0.22;
+      var cap = new T.Mesh(new T.ConeGeometry(rad * 0.3, capH, 7), mat('#f2f7fa', { flatShading: true }));
+      cap.position.set(p[0], h - 20 - capH / 2 + h * 0.02, p[1]);
+      scene.add(cap);
+    });
+
+    var clouds = [];
+    for (var i = 0; i < 9; i++) {
+      // Far above the camera's sightline, so they drift without blocking the play areas
+      var g = grp(scene, rand01(r) * 2400 - 400, 1150 + r() * 150, rand01(r) * 2400 - 600);
+      var n = 3 + Math.floor(r() * 3);
+      for (var k = 0; k < n; k++) {
+        var s = sph(g, 60 + r() * 40, '#ffffff', k * 56 - 60 + r() * 30, r() * 20, r() * 36 - 18);
+        s.castShadow = false;
+      }
+      clouds.push({ g: g, sp: 6 + r() * 6 });
+    }
+    actors.push(function (dt) {
+      clouds.forEach(function (c) {
+        c.g.position.x += c.sp * dt;
+        if (c.g.position.x > 2300) c.g.position.x = -500;
+      });
+    });
+  }
+
+  function rand01(r) { return r(); }
+
   // ---------- Build & loop ----------
   function buildWorld() {
     buildGround();
@@ -921,6 +1117,14 @@
     buildPlayer();
     buildBooks();
     buildParticles();
+    buildHedges();
+    buildGates();
+    buildBorderForest();
+    buildFlora();
+    buildLampPosts();
+    buildScoreboard();
+    buildDinerDecor();
+    buildSkyline();
   }
 
   function updateCamera(dt) {

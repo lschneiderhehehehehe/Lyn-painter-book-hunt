@@ -376,6 +376,142 @@ html, body {
   background: #1f55b5;
 }
 
+/* ---------- Main menu ---------- */
+#menu-screen {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow-y: auto;
+  background: linear-gradient(rgba(10, 18, 26, 0.45), rgba(10, 18, 26, 0.78));
+}
+
+#menu-screen.show {
+  display: flex;
+}
+
+.menu-card {
+  width: 100%;
+  max-width: 620px;
+  background: #fffdf5;
+  border-radius: 16px;
+  padding: 24px 28px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.menu-card h2 {
+  margin: 0 0 8px;
+  color: #3b2a00;
+  font-size: 26px;
+}
+
+.menu-intro,
+.menu-note,
+.menu-controls {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #4a3b2a;
+}
+
+.menu-books {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.menu-book {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: #f7f3e8;
+  border: 2px solid #e0d5bd;
+  border-radius: 12px;
+  padding: 10px;
+  cursor: pointer;
+  --book-color: #999;
+}
+
+.menu-book:hover,
+.menu-book:focus-visible {
+  outline: none;
+  border-color: var(--book-color);
+  box-shadow: inset 0 0 0 2px var(--book-color);
+}
+
+.menu-swatch {
+  flex: 0 0 12px;
+  border-radius: 3px;
+  background: var(--book-color);
+}
+
+.menu-book-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-book-text strong {
+  font-size: 15px;
+}
+
+.menu-zone {
+  font-size: 12px;
+  font-weight: bold;
+  color: #6d4c41;
+}
+
+.menu-hint {
+  font-size: 12px;
+  color: #555;
+}
+
+.menu-actions {
+  text-align: center;
+  margin-bottom: 10px;
+}
+
+#menu-resume-btn {
+  background: #2d6cdf;
+  color: #fff;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px 22px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#menu-btn {
+  position: absolute;
+  left: 140px;
+  bottom: 16px;
+  background: rgba(20, 30, 40, 0.8);
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+#menu-btn:active {
+  transform: translateY(1px);
+}
+
+@media (max-width: 560px) {
+  .menu-books {
+    grid-template-columns: 1fr;
+  }
+}
+
 #level-screen .level-card h2 {
   margin: 0 0 8px;
   color: #2e7d4f;

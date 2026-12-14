@@ -11,12 +11,6 @@
   var PUCK_R = 7;
   var TENT_REACH = 60;
   var SPAWN = { x: 800, y: 600 };
-  var LEVEL_SPAWNS = [
-    { x: 390, y: 470 },   // campsite
-    { x: 1210, y: 440 },  // rink
-    { x: 200, y: 760 },   // autumn park
-    { x: 1000, y: 870 }   // restaurant floor
-  ];
 
   // ---------- DOM ----------
   var arrowEl = document.getElementById('compass-arrow');
@@ -39,6 +33,10 @@
   var levelTitleEl = document.getElementById('level-title');
   var levelTextEl = document.getElementById('level-text');
   var levelNextBtn = document.getElementById('level-next-btn');
+  var menuEl = document.getElementById('menu-screen');
+  var menuBooksEl = document.getElementById('menu-books');
+  var menuResumeBtn = document.getElementById('menu-resume-btn');
+  var menuBtn = document.getElementById('menu-btn');
 
   var time = 0;
   var currentZoneId = null;
@@ -46,8 +44,8 @@
   var toastTimer = null;
   var winTimer = null;
   var bustTimer = null;
-  var state = { busted: false, won: false, paused: false, inTent: null };
-  // Each book is one level, in BOOKS order: 0 movies, 1 skating, 2 trust, 3 doover
+  var state = { busted: false, won: false, paused: false, inTent: null, inMenu: true };
+  // Each book is one level. level indexes ORDER (the play order chosen in the menu)
   var level = 0;
 
   var player = { x: SPAWN.x, y: SPAWN.y, facing: 1, walk: 0, moving: false };
@@ -129,18 +127,22 @@
 
   // startOnGround: book is visible from the start. Otherwise it is hidden
   // until the player searches for it (tent or tree).
+  // spawn: where the player starts when this book's level begins
   var BOOKS = [
     { id: 'movies', title: 'Better Than the Movies', initial: 'B', zone: 'camp', color: '#ffd60a', ink: '#3b2a00',
-      hint: 'Search the tents at the campsite', startOnGround: false, x: 0, y: 0 },
+      hint: 'Search the tents at the campsite', startOnGround: false, x: 0, y: 0, spawn: { x: 390, y: 470 } },
     { id: 'skating', title: 'Fake Skating', initial: 'F', zone: 'rink', color: '#2a9df4', ink: '#fff',
-      hint: 'Check the goals at the hockey rink', startOnGround: true, x: 1546, y: 300 },
+      hint: 'Check the goals at the hockey rink', startOnGround: true, x: 1546, y: 300, spawn: { x: 1210, y: 440 } },
     { id: 'trust', title: 'Trust Fall', initial: 'T', zone: 'park', color: '#ff8c1a', ink: '#fff',
-      hint: 'Shake the trees in the autumn park', startOnGround: false, x: 586, y: 1098 },
+      hint: 'Shake the trees in the autumn park', startOnGround: false, x: 586, y: 1098, spawn: { x: 200, y: 760 } },
     { id: 'doover', title: 'The Do-Over', initial: 'D', zone: 'diner', color: '#ff69b4', ink: '#fff',
-      hint: 'Search the cabinets along the back wall', startOnGround: false, x: 0, y: 0 }
+      hint: 'Search the cabinets along the back wall', startOnGround: false, x: 0, y: 0, spawn: { x: 1000, y: 870 } }
   ];
+  // Play order. The main menu puts the chosen book first; the rest keep this order.
+  var ORDER = BOOKS.slice();
+  var huntStarted = false;
 
-  function activeBook() { return BOOKS[level]; }
+  function activeBook() { return ORDER[level]; }
   function isActive(b) { return b === activeBook(); }
   function zoneName(id) {
     for (var i = 0; i < ZONES.length; i++) if (ZONES[i].id === id) return ZONES[i].name;
@@ -207,7 +209,7 @@
   var ICE = { x: 894, y: 114, w: 632, h: 386 };
   var RINK_WALLS = [
     { x: 880, y: 100, w: 660, h: 14 },   // top boards
-    { x: 880, y: 100, w: 14, h: 170 },   // left upper
+    { x: 880, y: 100, w: 14, h: 130 },   // left upper (gap y 230-270 is the rink's west door from the campsite gate)
     { x: 880, y: 330, w: 14, h: 170 },   // left lower (left goal mouth is y 270-330)
     { x: 1526, y: 100, w: 14, h: 170 },  // right upper
     { x: 1526, y: 330, w: 14, h: 170 },  // right lower (right goal mouth is y 270-330)
@@ -296,6 +298,22 @@
   var PARK_PATH_PTS = makeHeart(PARK.lake.cx, PARK.lake.cy, PARK.lake.s * 1.32);
   var LEAF_COLORS = ['#e4572e', '#f29c38', '#c0392b', '#f7c948'];
 
+  // ---------- Area walls ----------
+  // Hedges fill the sand gaps between the four areas. The gaps in them are gates.
+  var HEDGES = [
+    { x: 780, y: 0, w: 40, h: 230 },     // camp | rink (north)
+    { x: 780, y: 310, w: 40, h: 520 },   // camp and park | rink and restaurant
+    { x: 780, y: 910, w: 40, h: 290 },   // park | restaurant (south)
+    { x: 0, y: 580, w: 340, h: 40 },     // camp | park (west)
+    { x: 430, y: 580, w: 1170, h: 40 }   // camp and park | rink and restaurant (east)
+  ];
+  // Walkable openings in the walls (drawn as sand paths)
+  var GATES = [
+    { x: 780, y: 230, w: 40, h: 80 },    // campsite to rink
+    { x: 340, y: 580, w: 90, h: 40 },    // campsite to park
+    { x: 780, y: 830, w: 56, h: 80 }     // park to the restaurant door
+  ];
+
   // ---------- Collision solids ----------
   var solids = [];
 
@@ -303,6 +321,9 @@
     solids.length = 0;
     function rect(x, y, w, h) { solids.push({ t: 'rect', x: x, y: y, w: w, h: h }); }
     function circ(x, y, r) { solids.push({ t: 'circle', x: x, y: y, r: r }); }
+
+    // Area walls
+    HEDGES.forEach(function (h) { rect(h.x, h.y, h.w, h.h); });
 
     // Campsite
     CAMP.pines.forEach(function (p) { circ(p[0], p[1], 12); });
@@ -836,7 +857,7 @@
   function showLevelDone() {
     state.inTent = null;
     tentEl.classList.remove('show');
-    var next = BOOKS[level + 1];
+    var next = ORDER[level + 1];
     levelTitleEl.textContent = 'Level ' + (level + 1) + ' complete!';
     levelTextEl.textContent = 'You found ' + activeBook().title + '. Next up: ' +
       next.title + ' in the ' + zoneName(next.zone) + '.';
@@ -845,7 +866,7 @@
   }
 
   function nextLevel() {
-    if (!state.paused || level + 1 >= BOOKS.length) return;
+    if (!state.paused || level + 1 >= ORDER.length) return;
     level++;
     state.paused = false;
     levelEl.classList.remove('show');
@@ -884,7 +905,7 @@
   }
 
   function doAction() {
-    if (state.busted || state.won || state.paused) return;
+    if (state.busted || state.won || state.paused || state.inMenu) return;
     if (state.inTent) { exitTent(); return; }
     var target = nearestInteractable();
     if (!target) return;
@@ -918,14 +939,14 @@
 
   function renderChips() {
     chipsEl.innerHTML = '';
-    BOOKS.forEach(function (b) {
+    ORDER.forEach(function (b) {
       var li = document.createElement('li');
       li.className = 'book-chip' + (b.found ? ' found' : '') + (isActive(b) && !b.found ? ' current' : '');
       var sw = document.createElement('span');
       sw.className = 'book-swatch';
       sw.style.background = b.color;
       var label = document.createElement('span');
-      label.textContent = (BOOKS.indexOf(b) + 1) + '. ' + b.title + (b.found ? ' \u2713' : '');
+      label.textContent = (ORDER.indexOf(b) + 1) + '. ' + b.title + (b.found ? ' \u2713' : '');
       li.appendChild(sw);
       li.appendChild(label);
       chipsEl.appendChild(li);
@@ -955,7 +976,7 @@
   // Put the player and NPCs back at the start of the current level.
   // Books already found stay found.
   function resetLevel(msg) {
-    var sp = LEVEL_SPAWNS[level];
+    var sp = activeBook().spawn;
     var f = findFree(sp.x, sp.y);
     player.x = f.x;
     player.y = f.y;
@@ -972,18 +993,79 @@
     showToast(msg);
   }
 
-  // Full new game: every book is hidden again and level 1 starts
+  // Start a new hunt: every book is hidden again and the first level begins
   function resetAll(msg) {
     BOOKS.forEach(resetBook);
     placeHidden();
     PARK.trees.forEach(function (t) { t.shake = 0; });
+    clearTimeout(bustTimer);
+    bustedEl.classList.remove('show');
+    state.busted = false;
     state.won = false;
     state.paused = false;
+    state.inMenu = false;
     level = 0;
+    menuEl.classList.remove('show');
     levelEl.classList.remove('show');
     hideWin();
     clearTimeout(winTimer);
     resetLevel(msg || 'New hunt! Level 1: find ' + activeBook().title + '.');
+  }
+
+  // ---------- Main menu ----------
+  function buildMenu() {
+    menuBooksEl.innerHTML = '';
+    BOOKS.forEach(function (b) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'menu-book';
+      btn.style.setProperty('--book-color', b.color);
+      var sw = document.createElement('span');
+      sw.className = 'menu-swatch';
+      var txt = document.createElement('span');
+      txt.className = 'menu-book-text';
+      var title = document.createElement('strong');
+      title.textContent = b.title;
+      var zone = document.createElement('span');
+      zone.className = 'menu-zone';
+      zone.textContent = zoneName(b.zone);
+      var hint = document.createElement('span');
+      hint.className = 'menu-hint';
+      hint.textContent = b.hint + '.';
+      txt.appendChild(title);
+      txt.appendChild(zone);
+      txt.appendChild(hint);
+      btn.appendChild(sw);
+      btn.appendChild(txt);
+      btn.addEventListener('click', function () { startHunt(b.id); });
+      menuBooksEl.appendChild(btn);
+    });
+  }
+
+  function showMenu() {
+    state.inMenu = true;
+    state.inTent = null;
+    tentEl.classList.remove('show');
+    promptEl.classList.remove('show');
+    hideWin();
+    menuResumeBtn.hidden = !(huntStarted && !allFound());
+    menuEl.classList.add('show');
+    var focusEl = menuResumeBtn.hidden ? menuBooksEl.querySelector('button') : menuResumeBtn;
+    if (focusEl) focusEl.focus();
+  }
+
+  function resumeHunt() {
+    if (!huntStarted || allFound()) return;
+    state.inMenu = false;
+    menuEl.classList.remove('show');
+    showToast('Back to the hunt. Find ' + activeBook().title + '.');
+  }
+
+  function startHunt(firstId) {
+    var first = bookById(firstId) || BOOKS[0];
+    ORDER = [first].concat(BOOKS.filter(function (b) { return b !== first; }));
+    huntStarted = true;
+    resetAll('Level 1: find ' + first.title + '. ' + first.hint + '.');
   }
 
   // ---------- Detection ----------
@@ -1062,7 +1144,7 @@
   // ---------- Update ----------
   function update(dt) {
     time += dt;
-    if (state.busted || state.paused) return;
+    if (state.busted || state.paused || state.inMenu) return;
 
     updateNPCs(dt);
     updatePucks(dt);
@@ -1205,14 +1287,19 @@
   };
 
   window.addEventListener('keydown', function (e) {
+    if (state.inMenu) {
+      if (e.key === 'Escape') resumeHunt();
+      return;
+    }
     var dir = KEYMAP[e.key];
     if (dir) {
       keys[dir] = true;
       e.preventDefault();
       return;
     }
-    if (e.key === 'Escape' && state.inTent) {
-      exitTent();
+    if (e.key === 'Escape') {
+      if (state.inTent) exitTent();
+      else showMenu();
       return;
     }
     if (!e.repeat && (e.key === 'e' || e.key === 'E' || e.key === ' ')) {
@@ -1256,9 +1343,9 @@
 
   levelNextBtn.addEventListener('click', nextLevel);
 
-  restartBtn.addEventListener('click', function () {
-    resetAll('New hunt! Find the four Lyn Painter books.');
-  });
+  restartBtn.addEventListener('click', function () { showMenu(); });
+  menuBtn.addEventListener('click', function () { showMenu(); });
+  menuResumeBtn.addEventListener('click', resumeHunt);
 
   // ---------- Bridge for the 3D renderer (render3d.js) ----------
   window.HuntWorld = {
@@ -1270,6 +1357,10 @@
     BOOKS: BOOKS, player: player, state: state,
     getTime: function () { return time; },
     activeBook: activeBook,
+    collides: collides,
+    HEDGES: HEDGES,
+    GATES: GATES,
+    get order() { return ORDER; },
     toast: showToast,
     get campers() { return campers; },
     get rangers() { return rangers; },
@@ -1287,7 +1378,7 @@
   BOOKS.forEach(resetBook);
   placeHidden();
   buildSolids();
-  var sp0 = findFree(LEVEL_SPAWNS[0].x, LEVEL_SPAWNS[0].y);
+  var sp0 = findFree(ORDER[0].spawn.x, ORDER[0].spawn.y);
   player.x = sp0.x;
   player.y = sp0.y;
   buildNPCs();
@@ -1296,9 +1387,9 @@
   resetLeaves();
   window.addEventListener('resize', resize);
   resize();
+  buildMenu();
   renderChips();
-  var first = activeBook();
-  showToast('Level 1: find ' + first.title + '. ' + first.hint + '. Rangers, skaters, goalies and waiters are watching!');
+  showMenu();
     try {
     if (window.HuntRender3D) window.HuntRender3D.init(window.HuntWorld);
   } catch (err) {
