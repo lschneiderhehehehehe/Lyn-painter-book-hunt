@@ -39,6 +39,14 @@ app.get('/', (c) => {
         </div>
       </section>
 
+      <section id="level-screen" aria-live="assertive">
+        <div class="overlay-card level-card">
+          <h2 id="level-title"></h2>
+          <p id="level-text"></p>
+          <button type="button" id="level-next-btn">Next level</button>
+        </div>
+      </section>
+
       <section id="busted-overlay" aria-live="assertive">
         <div class="overlay-card busted-card">
           <h2>Busted!</h2>
@@ -63,8 +71,8 @@ app.get('/', (c) => {
       </section>
 
       <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
-      <script src="/static/render3d.js?v=8"></script>
-      <script src="/static/game.js?v=8"></script>
+      <script src="/static/render3d.js?v=9"></script>
+      <script src="/static/game.js?v=9"></script>
     </main>,
     { title: 'Lyn Painter Book Hunt' }
   )

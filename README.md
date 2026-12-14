@@ -2,7 +2,7 @@
 
 ## Project Overview
 - **Name**: webapp (Lyn Painter Book Hunt)
-- **Goal**: A 3D treasure hunt, viewed from an angled follow camera. Walk around four zones and collect the four Lyn Painter books. Books hide in different spots each game.
+- **Goal**: A 3D treasure hunt, viewed from an angled follow camera. Each book is one level. Walk around four zones and collect the four Lyn Painter books. Books hide in different spots each game.
 - **Features**:
   - Four zones, each built as a 3D scene with Three.js: Campsite, Hockey Rink, Autumn Park, Restaurant
   - Compass that points to the nearest uncollected book, with a distance hint
@@ -25,13 +25,19 @@
   - Win screen with a "Hunt again" button
   - Keyboard (arrows or WASD) and on-screen d-pad for touch devices
 
-## Books and Zones
-| Book | Zone | Hiding Spot (changes each game) |
-|------|------|--------------------------------|
-| Better Than the Movies (yellow) | Campsite (top-left) | A random tent |
-| Fake Skating | Hockey Rink (top-right) | A random goal's net |
-| Trust Fall (orange) | Autumn Park (bottom-left) | A random tree (shake it to see if the book falls) |
-| The Do-Over (pink) | Restaurant (bottom-right) | A random back-wall cabinet |
+## Levels
+The four books are played in order. Only the current level's book can be found, shaken out, or picked up.
+
+| Level | Book | Zone | Hiding Spot (changes each game) |
+|-------|------|------|--------------------------------|
+| 1 | Better Than the Movies (yellow) | Campsite (top-left) | A random tent |
+| 2 | Fake Skating | Hockey Rink (top-right) | A random goal's net |
+| 3 | Trust Fall (orange) | Autumn Park (bottom-left) | A random tree (shake it to see if the book falls) |
+| 4 | The Do-Over (pink) | Restaurant (bottom-right) | A random back-wall cabinet |
+
+- Finishing a level shows a "Level N complete!" card. "Next level" moves you to the next zone's start point.
+- Getting busted restarts only the current level. Books already found stay found.
+- Finishing level 4 shows the win screen. "Hunt again" starts a new game at level 1 with new hiding spots.
 
 ## URLs
 - **Local dev**: http://localhost:3000/
@@ -42,9 +48,9 @@
 ## Entry Points
 - `GET /`: the game page (Hono JSX renderer)
 - `GET /static/three.min.js` (from jsDelivr CDN, Three.js r158): 3D library
-- `GET /static/render3d.js?v=8`: Three.js scene, models, lights, camera
-- `GET /static/game.js?v=8`: game rules, movement, collision, pickups, AI (no drawing code)
-- `GET /static/style.css?v=8`: HUD and layout styles
+- `GET /static/render3d.js?v=9`: Three.js scene, models, lights, camera
+- `GET /static/game.js?v=9`: game rules, movement, collision, pickups, AI (no drawing code)
+- `GET /static/style.css?v=9`: HUD and layout styles
 
 Bump the `?v=` numbers in `src/index.tsx` and `src/renderer.tsx` whenever the static files change, so browsers do not reuse old copies.
 
@@ -59,7 +65,7 @@ Bump the `?v=` numbers in `src/index.tsx` and `src/renderer.tsx` whenever the st
 2. Follow the compass arrow to the nearest book.
 3. Stand next to a tent, tree, or cabinet and press **E** or **Space** (or the on-screen action button) to search it. Press **Esc** to leave a tent.
 4. Avoid rangers (campsite), goalies and skaters (rink), and waiters (restaurant). Touching them restarts the game. Campers only alert the rangers.
-5. Collect all four books to win. Use "Hunt again" to play again. The books will be in different spots.
+5. Find the book for the current level to finish it, then press "Next level". Find all four to win. "Hunt again" starts over with new hiding spots.
 
 ## Development
 ```txt
@@ -73,7 +79,7 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 - **Platform**: Cloudflare Pages (planned)
 - **Status**: Built and running locally on PM2. Pushed to GitHub `main`. Not deployed to Cloudflare. A deploy needs the user's approval.
 - **Tech Stack**: Hono + JSX, Vite, Three.js (r158, CDN), vanilla JavaScript
-- **Last Updated**: 2026-12-04 (3D conversion)
+- **Last Updated**: 2026-12-04 (levels)
 
 ## Features Not Yet Implemented
 - Sound effects and music
@@ -86,7 +92,8 @@ Note: this project does not yet have `ecosystem.config.cjs`. Use `pm2 start "npx
 - The restaurant and rink AI are simple. Waiters and fans do not react to the player beyond the touch or sight rules above.
 
 ## Recommended Next Steps
-- Playtest the 3D view and round 4 changes (second goalie, random net, city and lake path, cabinets, camper alerts) and fix any balance or visual issues
+- Playtest the level flow and 3D view
+- Add a level-select or progress save so a player can resume a level (second goalie, random net, city and lake path, cabinets, camper alerts) and fix any balance or visual issues
 - Add a short intro card explaining the premise and controls
 - Add sound effects for pickups, searches, and pucks
 - Add a save to localStorage so a hunt can resume

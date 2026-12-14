@@ -11,6 +11,12 @@
   var PUCK_R = 7;
   var TENT_REACH = 60;
   var SPAWN = { x: 800, y: 600 };
+  var LEVEL_SPAWNS = [
+    { x: 390, y: 470 },   // campsite
+    { x: 1210, y: 440 },  // rink
+    { x: 200, y: 760 },   // autumn park
+    { x: 1000, y: 870 }   // restaurant floor
+  ];
 
   // ---------- DOM ----------
   var arrowEl = document.getElementById('compass-arrow');
@@ -29,6 +35,10 @@
   var tentExitBtn = document.getElementById('tent-exit-btn');
   var bustedEl = document.getElementById('busted-overlay');
   var bustedTextEl = document.getElementById('busted-text');
+  var levelEl = document.getElementById('level-screen');
+  var levelTitleEl = document.getElementById('level-title');
+  var levelTextEl = document.getElementById('level-text');
+  var levelNextBtn = document.getElementById('level-next-btn');
 
   var time = 0;
   var currentZoneId = null;
@@ -36,7 +46,9 @@
   var toastTimer = null;
   var winTimer = null;
   var bustTimer = null;
-  var state = { busted: false, won: false, inTent: null };
+  var state = { busted: false, won: false, paused: false, inTent: null };
+  // Each book is one level, in BOOKS order: 0 movies, 1 skating, 2 trust, 3 doover
+  var level = 0;
 
   var player = { x: SPAWN.x, y: SPAWN.y, facing: 1, walk: 0, moving: false };
   var keys = {};
@@ -127,6 +139,26 @@
     { id: 'doover', title: 'The Do-Over', initial: 'D', zone: 'diner', color: '#ff69b4', ink: '#fff',
       hint: 'Search the cabinets along the back wall', startOnGround: false, x: 0, y: 0 }
   ];
+
+  function activeBook() { return BOOKS[level]; }
+  function isActive(b) { return b === activeBook(); }
+  function zoneName(id) {
+    for (var i = 0; i < ZONES.length; i++) if (ZONES[i].id === id) return ZONES[i].name;
+    return '';
+  }
+
+  // Nearest spot to (x, y) where the player fits without hitting a solid
+  function findFree(x, y) {
+    if (!collides(x, y, PLAYER_R)) return { x: x, y: y };
+    for (var r = 10; r < 400; r += 10) {
+      for (var a = 0; a < 12; a++) {
+        var nx = x + Math.cos(a * Math.PI / 6) * r;
+        var ny = y + Math.sin(a * Math.PI / 6) * r;
+        if (!collides(nx, ny, PLAYER_R)) return { x: nx, y: ny };
+      }
+    }
+    return { x: SPAWN.x, y: SPAWN.y };
+  }
 
   function bookById(id) {
     for (var i = 0; i < BOOKS.length; i++) if (BOOKS[i].id === id) return BOOKS[i];
@@ -745,7 +777,7 @@
 
   function searchCabinet(c) {
     var doover = bookById('doover');
-    if (c.hasBook && !doover.found) {
+    if (c.hasBook && isActive(doover) && !doover.found) {
       collectBook(doover);
     } else {
       showToast('Just plates, napkins and a jar of cherries.');
@@ -772,8 +804,8 @@
     t.shake = 0.6;
     burst(t.x, t.y - 60, 10, PARK.palette);
     var trust = bookById('trust');
-    if (t.book) {
-      if (trust.found || trust.onGround) {
+    if (t.book && isActive(trust) && !trust.found) {
+      if (trust.onGround) {
         showToast('Just leaves falling now.');
       } else {
         trust.onGround = true;
@@ -791,11 +823,34 @@
     b.onGround = false;
     renderChips();
     showToast('Found ' + b.title + '!');
+    clearTimeout(winTimer);
     if (allFound()) {
       state.won = true;
-      clearTimeout(winTimer);
       winTimer = setTimeout(showWin, 900);
+    } else {
+      state.paused = true;
+      winTimer = setTimeout(showLevelDone, 900);
     }
+  }
+
+  function showLevelDone() {
+    state.inTent = null;
+    tentEl.classList.remove('show');
+    var next = BOOKS[level + 1];
+    levelTitleEl.textContent = 'Level ' + (level + 1) + ' complete!';
+    levelTextEl.textContent = 'You found ' + activeBook().title + '. Next up: ' +
+      next.title + ' in the ' + zoneName(next.zone) + '.';
+    levelNextBtn.textContent = 'Start level ' + (level + 2);
+    levelEl.classList.add('show');
+  }
+
+  function nextLevel() {
+    if (!state.paused || level + 1 >= BOOKS.length) return;
+    level++;
+    state.paused = false;
+    levelEl.classList.remove('show');
+    var b = activeBook();
+    resetLevel('Level ' + (level + 1) + ': find ' + b.title + '. ' + b.hint + '.');
   }
 
   function enterTent(t) {
@@ -803,13 +858,13 @@
     rangers.forEach(function (r) { r.alertT = 0; });
     var movies = bookById('movies');
     var text;
-    if (t.hasBook) {
-      if (!movies.found) {
-        text = 'You crawl inside and find Better Than the Movies tucked under a sleeping bag!';
-        collectBook(movies);
-      } else {
-        text = 'Just a sleeping bag and a lantern now.';
-      }
+    if (t.hasBook && isActive(movies) && !movies.found) {
+      text = 'You crawl inside and find Better Than the Movies tucked under a sleeping bag!';
+      collectBook(movies);
+    } else if (t.hasBook && movies.found) {
+      text = 'Just a sleeping bag and a lantern now.';
+    } else if (t.hasBook) {
+      text = 'Sleeping bags, a lantern and a snack wrapper. Nothing for this level in here.';
     } else {
       text = 'Sleeping bags, a lantern and a snack wrapper. No book in here.';
     }
@@ -829,7 +884,7 @@
   }
 
   function doAction() {
-    if (state.busted || state.won) return;
+    if (state.busted || state.won || state.paused) return;
     if (state.inTent) { exitTent(); return; }
     var target = nearestInteractable();
     if (!target) return;
@@ -865,12 +920,12 @@
     chipsEl.innerHTML = '';
     BOOKS.forEach(function (b) {
       var li = document.createElement('li');
-      li.className = 'book-chip' + (b.found ? ' found' : '');
+      li.className = 'book-chip' + (b.found ? ' found' : '') + (isActive(b) && !b.found ? ' current' : '');
       var sw = document.createElement('span');
       sw.className = 'book-swatch';
       sw.style.background = b.color;
       var label = document.createElement('span');
-      label.textContent = b.found ? b.title + ' \u2713' : b.title;
+      label.textContent = (BOOKS.indexOf(b) + 1) + '. ' + b.title + (b.found ? ' \u2713' : '');
       li.appendChild(sw);
       li.appendChild(label);
       chipsEl.appendChild(li);
@@ -893,22 +948,20 @@
     bustTimer = setTimeout(function () {
       bustedEl.classList.remove('show');
       state.busted = false;
-      resetAll('Back to the start. New hunt!');
+      resetLevel('Back to the start of this level. Try again!');
     }, 2200);
   }
 
-  function resetAll(msg) {
-    BOOKS.forEach(resetBook);
-    placeHidden();
-    PARK.trees.forEach(function (t) { t.shake = 0; });
-    player.x = SPAWN.x;
-    player.y = SPAWN.y;
+  // Put the player and NPCs back at the start of the current level.
+  // Books already found stay found.
+  function resetLevel(msg) {
+    var sp = LEVEL_SPAWNS[level];
+    var f = findFree(sp.x, sp.y);
+    player.x = f.x;
+    player.y = f.y;
     player.moving = false;
     state.inTent = null;
-    state.won = false;
     tentEl.classList.remove('show');
-    clearTimeout(winTimer);
-    hideWin();
     campers.concat(rangers, waiters).forEach(resetWalker);
     skaters.forEach(resetSkater);
     resetPucks();
@@ -916,7 +969,21 @@
     particles = [];
     currentZoneId = null;
     renderChips();
-    showToast(msg || 'New hunt! Find the four Lyn Painter books.');
+    showToast(msg);
+  }
+
+  // Full new game: every book is hidden again and level 1 starts
+  function resetAll(msg) {
+    BOOKS.forEach(resetBook);
+    placeHidden();
+    PARK.trees.forEach(function (t) { t.shake = 0; });
+    state.won = false;
+    state.paused = false;
+    level = 0;
+    levelEl.classList.remove('show');
+    hideWin();
+    clearTimeout(winTimer);
+    resetLevel(msg || 'New hunt! Level 1: find ' + activeBook().title + '.');
   }
 
   // ---------- Detection ----------
@@ -995,7 +1062,7 @@
   // ---------- Update ----------
   function update(dt) {
     time += dt;
-    if (state.busted) return;
+    if (state.busted || state.paused) return;
 
     updateNPCs(dt);
     updatePucks(dt);
@@ -1023,11 +1090,10 @@
       pushPucks();
 
       // Pick up visible books
-      BOOKS.forEach(function (b) {
-        if (b.onGround && !b.found && dist(player.x, player.y, b.x, b.y) < PICKUP_R) {
-          collectBook(b);
-        }
-      });
+      var ab = activeBook();
+      if (ab.onGround && !ab.found && dist(player.x, player.y, ab.x, ab.y) < PICKUP_R) {
+        collectBook(ab);
+      }
     } else {
       player.moving = false;
     }
@@ -1048,28 +1114,24 @@
   }
 
   function updateCompass() {
-    var best = null, bestD = Infinity, bestX = 0, bestY = 0;
-    BOOKS.forEach(function (b) {
-      if (b.found) return;
-      // Hidden books point to their zone, so the search still has to happen
-      var tx = b.onGround ? b.x : ZONE_CENTER[b.zone].x;
-      var ty = b.onGround ? b.y : ZONE_CENTER[b.zone].y;
-      var d = dist(player.x, player.y, tx, ty);
-      if (d < bestD) { bestD = d; best = b; bestX = tx; bestY = ty; }
-    });
-    if (!best) {
+    var b = activeBook();
+    if (b.found) {
       arrowEl.style.display = 'none';
-      distanceEl.textContent = 'All books found!';
+      distanceEl.textContent = 'Level complete!';
       return;
     }
+    // Hidden books point to their zone, so the search still has to happen
+    var tx = b.onGround ? b.x : ZONE_CENTER[b.zone].x;
+    var ty = b.onGround ? b.y : ZONE_CENTER[b.zone].y;
+    var d = dist(player.x, player.y, tx, ty);
     arrowEl.style.display = 'block';
-    var angle = Math.atan2(bestY - player.y, bestX - player.x) * 180 / Math.PI + 90;
+    var angle = Math.atan2(ty - player.y, tx - player.x) * 180 / Math.PI + 90;
     arrowEl.style.transform = 'rotate(' + angle.toFixed(1) + 'deg)';
-    if (best.onGround) {
-      var hint = bestD < 150 ? 'Very close' : (bestD < 400 ? 'Getting warmer' : 'Far away');
-      distanceEl.textContent = hint + ': ' + best.title;
+    if (b.onGround) {
+      var hint = d < 150 ? 'Very close' : (d < 400 ? 'Getting warmer' : 'Far away');
+      distanceEl.textContent = hint + ': ' + b.title;
     } else {
-      distanceEl.textContent = best.hint;
+      distanceEl.textContent = b.hint;
     }
   }
 
@@ -1192,6 +1254,8 @@
     tentExitBtn.addEventListener('click', exitTent);
   }
 
+  levelNextBtn.addEventListener('click', nextLevel);
+
   restartBtn.addEventListener('click', function () {
     resetAll('New hunt! Find the four Lyn Painter books.');
   });
@@ -1205,6 +1269,7 @@
     SEAT_SHIRTS: SEAT_SHIRTS, LAKE_PTS: LAKE_PTS, PARK_PATH_PTS: PARK_PATH_PTS,
     BOOKS: BOOKS, player: player, state: state,
     getTime: function () { return time; },
+    activeBook: activeBook,
     toast: showToast,
     get campers() { return campers; },
     get rangers() { return rangers; },
@@ -1222,6 +1287,9 @@
   BOOKS.forEach(resetBook);
   placeHidden();
   buildSolids();
+  var sp0 = findFree(LEVEL_SPAWNS[0].x, LEVEL_SPAWNS[0].y);
+  player.x = sp0.x;
+  player.y = sp0.y;
   buildNPCs();
   buildFans();
   buildFireflies();
@@ -1229,7 +1297,8 @@
   window.addEventListener('resize', resize);
   resize();
   renderChips();
-  showToast('Find the four Lyn Painter books. Rangers, skaters, goalies and waiters are watching!');
+  var first = activeBook();
+  showToast('Level 1: find ' + first.title + '. ' + first.hint + '. Rangers, skaters, goalies and waiters are watching!');
     try {
     if (window.HuntRender3D) window.HuntRender3D.init(window.HuntWorld);
   } catch (err) {

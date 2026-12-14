@@ -871,7 +871,7 @@
       scene.add(halo);
 
       actors.push(function (dt, t) {
-        var on = b.onGround && !b.found;
+        var on = b.onGround && !b.found && W.activeBook() === b;
         g.visible = on;
         halo.visible = on;
         if (!on) return;
